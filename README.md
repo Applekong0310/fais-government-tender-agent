@@ -123,6 +123,35 @@ Run it against whatever the monitor currently finds as new:
 venv\Scripts\python.exe -c "from fais_agent.monitor import check_all_sources; from fais_agent.downloader import process_monitor_results; process_monitor_results(check_all_sources())"
 ```
 
+## MOF code matching engine (Phase 5)
+
+Compares every currently listed tender (from all enabled sources, not just
+new ones) against our registered MOF codes and scores it 0-100:
+
+1. **Exact MOF code match (score 100)** - if the tender reports its own MOF
+   code(s) (MyProcurement's "Kod Bidang" - sometimes several codes at once,
+   e.g. `"010302, 010601, 221401"`), we check each one against our registered
+   codes. This is authoritative: no keyword fallback is used when a code is
+   present, whether it matches or not.
+2. **Keyword match (score 40-85)** - if the tender has no MOF code at all
+   (e.g. ePerolehan's list view), we search its title/agency for keywords
+   tied to our MOF codes (`config/tender_keywords.yaml`, built from our
+   capabilities in Phase 2). More matching keywords score higher, but a
+   keyword guess never scores as high as an official code match.
+3. **No match (score 0)** - neither of the above found anything relevant.
+
+Every result includes a `reason` explaining exactly why it matched (or
+didn't). Only tenders scoring above 0 are saved to `data/matched_tenders.json`
+(gitignored - it's generated output, regenerated on every run); the function
+itself returns every tender evaluated, including the zero-score ones, so
+nothing is silently dropped from view.
+
+Run it:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.matcher import match_all_current_tenders; match_all_current_tenders()"
+```
+
 ## Running tests
 
 ```powershell
@@ -143,6 +172,6 @@ This project is being built phase by phase. Current status:
 - [x] Company profile & MOF codes module
 - [x] Tender monitoring module (ePerolehan + MyProcurement)
 - [x] Tender document downloader
-- [ ] MOF code matching engine
+- [x] MOF code matching engine
 - [ ] Opportunity scoring system
 - [ ] Daily report generator

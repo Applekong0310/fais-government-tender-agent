@@ -1,0 +1,80 @@
+"""Orchestrates a full daily run: fetch, match, score, attempt downloads,
+then render and save the executive report.
+"""
+
+from datetime import date
+from pathlib import Path
+
+from ..downloader import metadata_store as download_metadata_store
+from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED, DownloadRecord
+from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
+from ..matcher import storage as matcher_storage
+from ..matcher.engine import match_tenders
+from ..matcher.service import fetch_all_current_listings
+from ..monitor.sources import load_tender_sources
+from ..profile import load_mof_codes, load_tender_keywords
+from ..scorer import storage as scorer_storage
+from ..scorer.service import score_matches
+from .engine import render_report
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
+
+
+def _collect_manual_review_records(
+    scores, listings_by_ref, sources_by_id, raw_data_dir: Path, metadata_dir: Path
+) -> list[DownloadRecord]:
+    records = []
+    for score in scores:
+        listing = listings_by_ref.get(score.tender_ref)
+        source = sources_by_id.get(score.source_id)
+        if listing is None or source is None:
+            continue
+        record = process_listing(listing, source, raw_data_dir, metadata_dir)
+        if record.document_download_status == STATUS_MANUAL_REVIEW_NEEDED:
+            records.append(record)
+    return records
+
+
+def generate_daily_report(
+    today: date | None = None,
+    output_dir: Path = DEFAULT_REPORTS_DIR,
+    raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
+    download_metadata_dir: Path = download_metadata_store.DEFAULT_METADATA_DIR,
+    matched_tenders_path: Path = matcher_storage.DEFAULT_OUTPUT_PATH,
+    scored_opportunities_path: Path = scorer_storage.DEFAULT_OUTPUT_PATH,
+) -> Path:
+    """Runs the full pipeline fresh (Phases 3, 5, 6, 4) and writes the
+    executive report to reports/YYYY-MM-DD-executive-report.md.
+    """
+    today = today or date.today()
+
+    listings = fetch_all_current_listings()
+    listings_by_ref = {listing.tender_ref: listing for listing in listings}
+    sources_by_id = {source.id: source for source in load_tender_sources()}
+
+    our_mof_codes = load_mof_codes()
+    keyword_map = load_tender_keywords()
+    matches = match_tenders(listings, our_mof_codes, keyword_map)
+    matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
+
+    scores = score_matches(matches)
+    scores.sort(key=lambda score: score.opportunity_score, reverse=True)
+    scorer_storage.save_scores(scores, scored_opportunities_path)
+
+    manual_review_records = _collect_manual_review_records(
+        scores, listings_by_ref, sources_by_id, raw_data_dir, download_metadata_dir
+    )
+
+    report_text = render_report(
+        report_date=today,
+        total_scanned=len(listings),
+        scores=scores,
+        manual_review_records=manual_review_records,
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / f"{today.isoformat()}-executive-report.md"
+    output_path.write_text(report_text, encoding="utf-8")
+
+    return output_path

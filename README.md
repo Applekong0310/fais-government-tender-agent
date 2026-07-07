@@ -190,6 +190,39 @@ advertised further back won't appear until you increase `max_pages`. That's
 a request-volume/politeness tradeoff, not a bug - worth revisiting if you
 want full-catalog coverage rather than "what's new lately."
 
+## Executive daily report (Phase 7)
+
+Runs the full pipeline fresh every time - fetch (Phase 3), match (Phase 5),
+score (Phase 6), attempt document downloads/flag manual review (Phase 4) -
+then writes one Markdown report meant for a business owner, not a
+programmer: plain language, every number explained, no jargon.
+
+Sections, in order: **Executive Summary** (headline counts), **Top
+Opportunities** (full detail on every high-priority tender - agency, title,
+closing date, score, star rating, matching MOF code(s), why it matched, risk
+level, recommended action), **Medium Opportunities** and **Low
+Opportunities** (compact tables), **Closing Soon** (anything closing within
+7 days, across all priority levels), **Manual Review Required** (documents
+that couldn't be auto-downloaded), and **AI Recommendations** - a plain-
+English summary answering: what to focus on today, which tender to submit
+first, what can be ignored, and what management should do today. This
+section is generated from the actual numbers in the report, not a canned
+template.
+
+"High/medium/low priority" reuses Phase 6's own star-rating thresholds (4-5
+stars = high, 3 stars = medium, 1-2 stars = low), so the tiers here always
+match the star rating shown next to each tender.
+
+Saved to `reports/YYYY-MM-DD-executive-report.md` (gitignored except
+`.gitkeep` - each day's report is a fresh, disposable snapshot; commit
+specific ones yourself if you want to keep a permanent record).
+
+Run it:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.reporter import generate_daily_report; print(generate_daily_report())"
+```
+
 ## Running tests
 
 ```powershell
@@ -212,4 +245,4 @@ This project is being built phase by phase. Current status:
 - [x] Tender document downloader
 - [x] MOF code matching engine
 - [x] Opportunity scoring system
-- [ ] Daily report generator
+- [x] Daily report generator

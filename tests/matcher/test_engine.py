@@ -37,6 +37,7 @@ def test_exact_mof_code_match_scores_100():
     assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
     assert match.score == 100
     assert match.matched_mof_code == "221305"
+    assert match.matched_mof_codes == ["221305"]
     assert match.matched_mof_description == "Stage / exhibition / carnival / event setup"
     assert "Exact MOF code match" in match.reason
 
@@ -60,7 +61,17 @@ def test_exact_match_finds_registered_code_within_comma_separated_list():
     assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
     assert match.score == 100
     assert match.matched_mof_code == "221305"
+    assert match.matched_mof_codes == ["221305"]
     assert "221305" in match.reason
+
+
+def test_exact_match_multiple_registered_codes_lists_all_of_them():
+    listing = _listing(mof_code="221305, 221304, 020101", title="MULTI-SCOPE TENDER")
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+
+    assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
+    assert match.matched_mof_codes == ["221305", "221304"]
+    assert match.matched_mof_code == "221305"  # primary = first matched
 
 
 def test_exact_match_none_of_comma_separated_codes_registered_scores_zero():

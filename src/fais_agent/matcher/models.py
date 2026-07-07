@@ -1,6 +1,6 @@
 """Data structures for tender-to-MOF-code matching results."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 # Allowed values for TenderMatch.match_type
 MATCH_TYPE_EXACT_MOF_CODE = "exact_mof_code"
@@ -37,6 +37,7 @@ class TenderMatch:
     closing_date: str | None = None
     detail_url: str | None = None
     category: str | None = None
+    matched_mof_codes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)

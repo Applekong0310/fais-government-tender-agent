@@ -1,0 +1,84 @@
+from datetime import date
+
+from fais_agent.monitor.models import TenderListing
+from fais_agent.monitor.sources import TenderSource
+from fais_agent.profile.models import MofCode
+from fais_agent.reporter import service
+
+
+def _listing(ref, title, mof_code=None):
+    return TenderListing(
+        source_id="src", tender_ref=ref, title=title, agency="Sample Agency", mof_code=mof_code
+    )
+
+
+def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, monkeypatch):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+
+    listings = [
+        _listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305"),
+        _listing("b", "IRRELEVANT MEDICAL SUPPLIES TENDER", mof_code=None),
+    ]
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: listings)
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {"221305": ["stage setup"]})
+
+    reports_dir = tmp_path / "reports"
+    raw_dir = tmp_path / "raw"
+    downloads_metadata_dir = tmp_path / "downloads"
+    matched_path = tmp_path / "matched_tenders.json"
+    scored_path = tmp_path / "scored_opportunities.json"
+
+    today = date(2026, 7, 8)
+    output_path = service.generate_daily_report(
+        today=today,
+        output_dir=reports_dir,
+        raw_data_dir=raw_dir,
+        download_metadata_dir=downloads_metadata_dir,
+        matched_tenders_path=matched_path,
+        scored_opportunities_path=scored_path,
+    )
+
+    assert output_path == reports_dir / "2026-07-08-executive-report.md"
+    assert output_path.exists()
+
+    content = output_path.read_text(encoding="utf-8")
+    assert "# Executive Summary" in content
+    assert "**Total tenders scanned:** 2" in content
+    assert "**Total matched:** 1" in content
+    assert "TENDER FOR STAGE SETUP SERVICES" in content
+    assert "IRRELEVANT MEDICAL SUPPLIES TENDER" not in content
+
+    # ePerolehan's parser always needs manual review (no automated download path)
+    assert "# Manual Review Required" in content
+    assert "https://example.com" in content
+
+    # side-effect files should also land in the redirected test paths, not the real project
+    assert matched_path.exists()
+    assert scored_path.exists()
+
+
+def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypatch):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    output_path = service.generate_daily_report(
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=tmp_path / "scored_opportunities.json",
+    )
+
+    assert output_path.exists()
+    assert output_path.name.endswith("-executive-report.md")

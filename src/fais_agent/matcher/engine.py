@@ -64,6 +64,7 @@ def _match_by_exact_mof_code(
             score=EXACT_MATCH_SCORE,
             matched_mof_code=primary.code,
             matched_mof_description=primary.description,
+            matched_mof_codes=[m.code for m in matched_codes],
             matched_keywords=[],
             reason=f"Exact MOF code match: {descriptions}.",
         )
@@ -125,6 +126,7 @@ def _match_by_keywords(
         score=score,
         matched_mof_code=best_code,
         matched_mof_description=description,
+        matched_mof_codes=[best_code],
         matched_keywords=best_hits,
         reason=(
             f"No MOF code provided by the source; matched MOF code {best_code} "

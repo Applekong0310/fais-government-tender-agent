@@ -17,6 +17,9 @@ class OpportunityScore:
     agency: str
     match_type: str
     matched_mof_code: str | None
+    matched_mof_codes: list[str]
+    matched_mof_description: str | None
+    match_reason: str
     category: str | None
     closing_date: str | None
     days_remaining: int | None

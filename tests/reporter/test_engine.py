@@ -1,0 +1,170 @@
+from datetime import date
+
+from fais_agent.downloader.models import STATUS_MANUAL_REVIEW_NEEDED, DownloadRecord
+from fais_agent.reporter.engine import render_report
+from fais_agent.scorer.models import OpportunityScore
+
+TODAY = date(2026, 7, 8)
+
+
+def _score(**overrides):
+    defaults = dict(
+        source_id="myprocurement",
+        tender_ref="myprocurement:1",
+        title="Sample Tender",
+        agency="Sample Agency",
+        match_type="exact_mof_code",
+        matched_mof_code="221305",
+        matched_mof_codes=["221305"],
+        matched_mof_description="Stage / exhibition / carnival / event setup",
+        match_reason="Exact MOF code match: 221305 (Stage / exhibition / carnival / event setup).",
+        category="Perkhidmatan",
+        closing_date="15/07/2026",
+        days_remaining=7,
+        detail_url="https://example.com/tender/1",
+        factor_scores={"mof_match": 100},
+        opportunity_score=90,
+        star_rating="★★★★★",
+        risk_level="low",
+        recommended_action="Strongly recommended - prepare and submit a bid as soon as possible.",
+        score_reason="Overall opportunity score 90/100.",
+    )
+    defaults.update(overrides)
+    return OpportunityScore(**defaults)
+
+
+def _manual_review_record(**overrides):
+    defaults = dict(
+        source_id="eperolehan",
+        tender_ref="eperolehan:abc",
+        title="Manual review tender",
+        document_download_status=STATUS_MANUAL_REVIEW_NEEDED,
+        detail_url="https://www.eperolehan.gov.my/quotation-tender-notice",
+        error_message="Requires manual check.",
+    )
+    defaults.update(overrides)
+    return DownloadRecord(**defaults)
+
+
+def test_render_report_with_no_matches():
+    report = render_report(TODAY, total_scanned=50, scores=[], manual_review_records=[])
+
+    assert "# Executive Summary" in report
+    assert "**Total tenders scanned:** 50" in report
+    assert "**Total matched:** 0" in report
+    assert "No matching tenders were found today" in report
+
+
+def test_render_report_all_sections_present():
+    high = _score()
+    medium = _score(
+        tender_ref="myprocurement:2", title="Medium tender", opportunity_score=50, star_rating="★★★☆☆"
+    )
+    low = _score(
+        tender_ref="myprocurement:3", title="Low tender", opportunity_score=20, star_rating="★☆☆☆☆"
+    )
+
+    report = render_report(
+        TODAY,
+        total_scanned=100,
+        scores=[high, medium, low],
+        manual_review_records=[_manual_review_record()],
+    )
+
+    for heading in [
+        "# Executive Summary",
+        "# Top Opportunities",
+        "# Medium Opportunities",
+        "# Low Opportunities",
+        "# Closing Soon",
+        "# Manual Review Required",
+        "# AI Recommendations",
+    ]:
+        assert heading in report
+
+    assert "Sample Tender" in report
+    assert "Medium tender" in report
+    assert "Low tender" in report
+    assert "Manual review tender" in report
+
+
+def test_executive_summary_counts_are_correct():
+    high = _score()
+    medium = _score(tender_ref="b", opportunity_score=50, star_rating="★★★☆☆")
+    report = render_report(
+        TODAY,
+        total_scanned=42,
+        scores=[high, medium],
+        manual_review_records=[_manual_review_record()],
+    )
+
+    assert "**Total tenders scanned:** 42" in report
+    assert "**Total matched:** 2" in report
+    assert "**Total high-priority opportunities:** 1" in report
+    assert "**Total manual review items:** 1" in report
+
+
+def test_top_opportunity_block_includes_all_required_fields():
+    score = _score()
+    report = render_report(TODAY, total_scanned=10, scores=[score], manual_review_records=[])
+
+    assert "**Government Agency:** Sample Agency" in report
+    assert "**Closing Date:**" in report
+    assert "**Opportunity Score:** 90/100" in report
+    assert "**Star Rating:** ★★★★★" in report
+    assert "**Matching MOF Code(s):** 221305" in report
+    assert "**Why it matched:** Exact MOF code match" in report
+    assert "**Risk Level:** Low" in report
+    assert "**Recommended Action:** Strongly recommended" in report
+
+
+def test_closing_soon_includes_only_tenders_within_seven_days():
+    soon = _score(tender_ref="a", days_remaining=3, closing_date="11/07/2026")
+    far = _score(
+        tender_ref="b",
+        title="Far tender",
+        days_remaining=30,
+        closing_date="07/08/2026",
+        opportunity_score=40,
+        star_rating="★★☆☆☆",
+    )
+
+    report = render_report(TODAY, total_scanned=5, scores=[soon, far], manual_review_records=[])
+
+    closing_soon_section = report.split("# Closing Soon")[1].split("# Manual Review Required")[0]
+    assert "Sample Tender" in closing_soon_section
+    assert "Far tender" not in closing_soon_section
+
+
+def test_already_closed_tender_excluded_from_closing_soon():
+    closed = _score(days_remaining=-2, closing_date="01/07/2026")
+    report = render_report(TODAY, total_scanned=5, scores=[closed], manual_review_records=[])
+
+    closing_soon_section = report.split("# Closing Soon")[1].split("# Manual Review Required")[0]
+    assert "No opportunities are closing within" in closing_soon_section
+
+
+def test_ai_recommendations_mentions_urgent_and_manual_review_counts():
+    urgent = _score(days_remaining=2, closing_date="10/07/2026")
+    report = render_report(
+        TODAY,
+        total_scanned=5,
+        scores=[urgent],
+        manual_review_records=[
+            _manual_review_record(),
+            _manual_review_record(tender_ref="eperolehan:def"),
+        ],
+    )
+
+    ai_section = report.split("# AI Recommendations")[1]
+    assert "tender(s) close within 7 days" in ai_section
+    assert "2 tender document(s) require manual review" in ai_section
+
+
+def test_ai_recommendations_lists_low_priority_as_ignorable():
+    low = _score(opportunity_score=20, star_rating="★☆☆☆☆", days_remaining=30)
+    report = render_report(TODAY, total_scanned=5, scores=[low], manual_review_records=[])
+
+    ai_section = report.split("# AI Recommendations")[1]
+    assert "Which opportunities can be ignored?" in ai_section
+    assert "Sample Tender" in ai_section

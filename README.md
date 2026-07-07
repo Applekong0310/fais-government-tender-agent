@@ -152,6 +152,44 @@ Run it:
 venv\Scripts\python.exe -c "from fais_agent.matcher import match_all_current_tenders; match_all_current_tenders()"
 ```
 
+## Opportunity scoring engine (Phase 6)
+
+Takes Phase 5's matched tenders and produces a full opportunity assessment
+for each: a 0-100 score, a star rating, a risk level, a recommended action,
+and a plain-English explanation. Seven weighted factors feed the score -
+MOF match (35%), capability match (15%), title relevance (10%), category fit
+(10%), keyword breadth (10%), agency signal (10%), and closing-date urgency
+(10%). See the docstring in `src/fais_agent/scorer/engine.py` for exactly
+what each factor measures and why it's weighted that way.
+
+- **Star rating**: ★★★★★ (score ≥ 85) down to ★☆☆☆☆ (score < 25).
+- **Risk level**: `low` only for an authoritative exact MOF code match with a
+  comfortable closing window; `high` if closing in under 3 days (or already
+  closed); otherwise `medium`.
+- **recommended_action**: a plain instruction (e.g. "Strongly recommended -
+  prepare and submit a bid as soon as possible.") with urgency/risk call-outs
+  appended when relevant.
+- **Agency signal**: optional - edit `config/agency_preferences.yaml` to mark
+  known-good or known-bad agencies as you learn them. Starts neutral for
+  everyone since we have no historical data yet.
+
+Results are saved to `data/scored_opportunities.json`, sorted best-first
+(gitignored - regenerated on every run).
+
+Run it:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.scorer import score_all_current_opportunities; score_all_current_opportunities()"
+```
+
+**Note on coverage:** this reuses Phase 5/3's fetch, which only checks
+MyProcurement's most recently advertised ~60 tenders per run
+(`max_pages: 3` x `items_per_page: 20` in `config/tender_sources.yaml`) -
+enough to catch new postings daily, but a currently-open tender that was
+advertised further back won't appear until you increase `max_pages`. That's
+a request-volume/politeness tradeoff, not a bug - worth revisiting if you
+want full-catalog coverage rather than "what's new lately."
+
 ## Running tests
 
 ```powershell
@@ -173,5 +211,5 @@ This project is being built phase by phase. Current status:
 - [x] Tender monitoring module (ePerolehan + MyProcurement)
 - [x] Tender document downloader
 - [x] MOF code matching engine
-- [ ] Opportunity scoring system
+- [x] Opportunity scoring system
 - [ ] Daily report generator

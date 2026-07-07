@@ -1,0 +1,43 @@
+from fais_agent.scorer import storage
+from fais_agent.scorer.models import OpportunityScore
+
+
+def _score(tender_ref="test:1", opportunity_score=90):
+    return OpportunityScore(
+        source_id="test",
+        tender_ref=tender_ref,
+        title="Sample tender",
+        agency="Sample Agency",
+        match_type="exact_mof_code",
+        matched_mof_code="221305",
+        category="Perkhidmatan",
+        closing_date="20/07/2026",
+        days_remaining=12,
+        detail_url=None,
+        factor_scores={"mof_match": 100},
+        opportunity_score=opportunity_score,
+        star_rating="★★★★★",
+        risk_level="low",
+        recommended_action="Strongly recommended.",
+        score_reason="Overall opportunity score 90/100.",
+    )
+
+
+def test_load_scores_returns_empty_list_when_no_file(tmp_path):
+    assert storage.load_scores(tmp_path / "scored_opportunities.json") == []
+
+
+def test_save_and_load_round_trip(tmp_path):
+    output_path = tmp_path / "scored_opportunities.json"
+    scores = [_score("a", 90), _score("b", 55)]
+
+    storage.save_scores(scores, output_path)
+    loaded = storage.load_scores(output_path)
+
+    assert loaded == scores
+
+
+def test_save_creates_parent_directories(tmp_path):
+    output_path = tmp_path / "nested" / "dir" / "scored_opportunities.json"
+    storage.save_scores([_score()], output_path)
+    assert output_path.exists()

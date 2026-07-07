@@ -36,6 +36,7 @@ class TenderMatch:
     reason: str
     closing_date: str | None = None
     detail_url: str | None = None
+    category: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

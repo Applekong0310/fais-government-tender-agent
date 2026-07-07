@@ -17,6 +17,7 @@ data/raw/*
 data/processed/*
 !data/processed/.gitkeep
 data/matched_tenders.json
+data/scored_opportunities.json
 
 # Generated reports
 reports/*

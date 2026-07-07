@@ -1,0 +1,11 @@
+# Optional input to the opportunity scoring engine (Phase 6).
+#
+# We don't have historical data yet on which agencies are good clients
+# (fast payment, repeat business, etc.) or ones to avoid, so both lists
+# start empty - this is a starting point, not a guess. Add agency names
+# here as you learn more; matching is a case-insensitive substring check
+# against the tender's agency name, so partial names work
+# (e.g. "JABATAN KESIHATAN" matches "JABATAN KESIHATAN NEGERI SABAH").
+
+preferred_agencies: []
+avoid_agencies: []

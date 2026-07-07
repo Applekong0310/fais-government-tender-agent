@@ -73,6 +73,7 @@ def parse_myprocurement(fragment_html: str, source_id: str = "myprocurement") ->
         agency = fields.get("Agensi") or fields.get("Kementerian") or ""
         mof_code = fields.get("Kod Bidang") or None
         closing_date = fields.get("Tarikh Tutup Pelawaan") or None
+        category = fields.get("Kategori Perolehan") or None
 
         if tender_no:
             tender_ref = f"myprocurement:{tender_no}"
@@ -92,6 +93,7 @@ def parse_myprocurement(fragment_html: str, source_id: str = "myprocurement") ->
                 mof_code=mof_code,
                 detail_url=detail_url,
                 internal_id=internal_id,
+                category=category,
             )
         )
 

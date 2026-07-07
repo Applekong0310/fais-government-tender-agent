@@ -34,6 +34,7 @@ def _base_fields(listing: TenderListing) -> dict:
         "tender_mof_code": listing.mof_code,
         "closing_date": listing.closing_date,
         "detail_url": listing.detail_url,
+        "category": listing.category,
     }
 
 

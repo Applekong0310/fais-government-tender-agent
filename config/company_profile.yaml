@@ -1,0 +1,16 @@
+# Company profile used throughout the FAIS Government Intelligence Platform.
+# Edit this file directly to keep company details up to date.
+
+company:
+  name: "FAIS PROJECT SDN. BHD."
+  registration_number: "1578802-D / 202401032954"  # as provided (old / new SSM registration number)
+  main_industry: "Event management and event support services"
+  address: "TODO"
+  phone: "TODO"
+  email: "TODO"
+  website: "TODO"
+
+mof_certificate:
+  # Original as provided: 01/07/2026 - 30/06/2029 (converted to ISO format YYYY-MM-DD)
+  valid_from: "2026-07-01"
+  valid_to: "2029-06-30"

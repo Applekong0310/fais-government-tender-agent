@@ -47,6 +47,21 @@ docs/                   Additional documentation
 4. Copy `.env.example` to `.env` and fill in any secret values (e.g. email
    credentials for the daily report) once that phase is set up.
 
+## Editing the company profile
+
+The following files under `config/` are meant to be edited directly as the
+business changes - no code changes needed:
+
+- `company_profile.yaml` - company details and MOF certificate validity.
+  Some fields are marked `TODO` and should be filled in when available.
+- `capabilities.yaml` - list of services the company offers.
+- `mof_codes.yaml` - registered MOF codes and their descriptions.
+- `tender_keywords.yaml` - starter keywords per MOF code, used later by the
+  matching engine. Expand this as you see real tender wording.
+
+After editing any of these, run the test suite (`pytest`) to make sure the
+files are still structured correctly.
+
 ## Running tests
 
 ```powershell
@@ -60,7 +75,7 @@ All tests must pass before any change is considered complete.
 This project is being built phase by phase. Current status:
 
 - [x] Environment setup (Python, Git, virtual environment, folder structure)
-- [ ] Company profile & MOF codes module
+- [x] Company profile & MOF codes module
 - [ ] Tender monitoring module
 - [ ] Tender document downloader
 - [ ] MOF code matching engine

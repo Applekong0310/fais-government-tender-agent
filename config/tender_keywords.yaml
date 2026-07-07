@@ -1,0 +1,49 @@
+# Starter keywords for each MOF code, used later by the matching engine (Phase 5)
+# to detect whether a tender's title/description is relevant to that code.
+#
+# These were generated directly from the capability/MOF code descriptions you
+# provided - they are a STARTING POINT, not a guess at unknown information.
+# Review and expand this list once you start seeing real tender wording.
+
+mof_code_keywords:
+  "221305":
+    - stage setup
+    - exhibition setup
+    - carnival setup
+    - festival setup
+    - event setup
+    - booth setup
+  "221304":
+    - audio visual
+    - av equipment
+  "221303":
+    - photography
+    - photographer
+  "221302":
+    - videography
+    - video recording
+    - recording
+  "221511":
+    - pa system
+    - sound system
+    - music equipment
+  "221501":
+    - furniture rental
+    - equipment rental
+  "221401":
+    - interior decoration
+  "221402":
+    - road decoration
+    - area decoration
+    - decoration
+  "030201":
+    - souvenir
+    - gifts
+    - corporate gifts
+  "010401":
+    - signboard
+    - signage
+    - branding accessories
+  "222009":
+    - advertising media
+    - advertisement

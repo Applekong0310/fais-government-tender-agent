@@ -1,0 +1,41 @@
+# Company capabilities. Each entry has a short machine-friendly "id"
+# (used by code) and a human-readable "name" (used in reports).
+# Add new capabilities here as the business grows.
+
+capabilities:
+  - id: event_management
+    name: "Event management"
+  - id: exhibition_setup
+    name: "Exhibition setup"
+  - id: roadshow
+    name: "Roadshow"
+  - id: conference_seminar
+    name: "Conference / seminar"
+  - id: booth_setup
+    name: "Booth setup"
+  - id: stage_setup
+    name: "Stage setup"
+  - id: carnival_festival_setup
+    name: "Carnival / festival setup"
+  - id: audio_visual
+    name: "Audio visual"
+  - id: pa_system
+    name: "PA system"
+  - id: photography
+    name: "Photography"
+  - id: videography_recording
+    name: "Videography / recording"
+  - id: decoration
+    name: "Decoration"
+  - id: interior_decoration
+    name: "Interior decoration"
+  - id: furniture_rental
+    name: "Furniture rental"
+  - id: souvenir_gifts
+    name: "Souvenir and gifts"
+  - id: signboard_branding
+    name: "Signboard / branding"
+  - id: advertising_media
+    name: "Advertising media"
+  - id: food_beverage_support
+    name: "Food and beverage support"

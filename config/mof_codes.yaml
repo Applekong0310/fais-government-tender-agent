@@ -1,0 +1,26 @@
+# Company's registered MOF (Ministry of Finance Malaysia) codes.
+# "code" must be entered as a string (quoted) so leading zeros are preserved.
+
+mof_codes:
+  - code: "221305"
+    description: "Stage / exhibition / carnival / event setup"
+  - code: "221304"
+    description: "Audio visual"
+  - code: "221303"
+    description: "Photography"
+  - code: "221302"
+    description: "Recording"
+  - code: "221511"
+    description: "PA system and music equipment"
+  - code: "221501"
+    description: "Furniture / equipment rental"
+  - code: "221401"
+    description: "Interior decoration"
+  - code: "221402"
+    description: "Road / area decoration"
+  - code: "030201"
+    description: "Souvenir and gifts"
+  - code: "010401"
+    description: "Signboard and accessories"
+  - code: "222009"
+    description: "Advertising media"

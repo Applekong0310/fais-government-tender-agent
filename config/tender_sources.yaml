@@ -1,0 +1,34 @@
+# Government tender websites to monitor for new postings.
+#
+# Each source needs:
+#   id       - short unique machine-friendly identifier
+#   name     - human-readable name (used in reports)
+#   url      - the public page a browser would visit
+#   parser   - which parser logic to use (see src/fais_agent/monitor/parsers/)
+#   enabled  - set to false to temporarily stop checking a source without deleting it
+#
+# To add a new source later (e.g. PETRONAS, TNB, a university, a GLC):
+#   - If its site uses the same platform/structure as one already listed here,
+#     add a new entry re-using that "parser" value - no new code needed.
+#   - If it's a genuinely different site structure, a developer adds one new
+#     parser module under src/fais_agent/monitor/parsers/ and a new "parser"
+#     name, then it can be configured here the same way.
+#
+# All access here is read-only: public pages only, no login, no bypassing any
+# website restriction.
+
+sources:
+  - id: eperolehan
+    name: "ePerolehan Tender Notice"
+    url: "https://www.eperolehan.gov.my/quotation-tender-notice"
+    parser: eperolehan_notice_board
+    enabled: true
+
+  - id: myprocurement
+    name: "MyProcurement Tender"
+    url: "https://myprocurement.treasury.gov.my/advertisements/tender"
+    api_url: "https://myprocurement.treasury.gov.my/procurements/fetch"
+    parser: myprocurement_ajax
+    enabled: true
+    max_pages: 3
+    items_per_page: 20

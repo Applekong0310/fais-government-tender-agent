@@ -1,5 +1,10 @@
 <div>
     <div x-data="{ selected: false, open: true }" class="flex flex-col sm:flex-row gap-4 p-4 mt-4 shadow-md bg-background border-2 rounded-xl border-gray-200">
+        <div class="flex">
+            <button x-on:click="selected = !selected; $dispatch('select-procurement', { id: 789698 })"
+                x-on:select-all.window="selected = true; $dispatch('select-procurement', { id: 789698, all: true })">
+            </button>
+        </div>
         <div class="flex-grow text-sm md:text-base break-words">
             <div>
                 <div class="mx-4 px-4 py-2 inline-block rounded-md bg-primary/20">
@@ -41,6 +46,11 @@
         </div>
     </div>
     <div x-data="{ selected: false, open: true }" class="flex flex-col sm:flex-row gap-4 p-4 mt-4 shadow-md bg-background border-2 rounded-xl border-gray-200">
+        <div class="flex">
+            <button x-on:click="selected = !selected; $dispatch('select-procurement', { id: 789682 })"
+                x-on:select-all.window="selected = true; $dispatch('select-procurement', { id: 789682, all: true })">
+            </button>
+        </div>
         <div class="flex-grow text-sm md:text-base break-words">
             <div>
                 <div class="mx-4 px-4 py-2 inline-block rounded-md bg-primary/20">

@@ -17,6 +17,7 @@ class TenderSource:
     parser: str
     enabled: bool = True
     api_url: str | None = None
+    pdf_generate_url: str | None = None
     max_pages: int = 1
     items_per_page: int = 20
 
@@ -36,6 +37,7 @@ def load_tender_sources(config_dir: Path = DEFAULT_CONFIG_DIR) -> list[TenderSou
             parser=item["parser"],
             enabled=item.get("enabled", True),
             api_url=item.get("api_url"),
+            pdf_generate_url=item.get("pdf_generate_url"),
             max_pages=item.get("max_pages", 1),
             items_per_page=item.get("items_per_page", 20),
         )

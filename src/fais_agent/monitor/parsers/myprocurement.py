@@ -6,10 +6,14 @@ returned "html" field into the page. This parser takes that HTML fragment
 (one page of results) and extracts each tender card.
 """
 
+import re
+
 from bs4 import BeautifulSoup
 
 from ..models import TenderListing
 from ._util import make_stable_ref
+
+_INTERNAL_ID_PATTERN = re.compile(r"select-procurement',\s*\{\s*id:\s*(\d+)")
 
 
 def _extract_field_pairs(card) -> dict[str, str]:
@@ -43,6 +47,11 @@ def _extract_advertised_date(card) -> str | None:
     return None
 
 
+def _extract_internal_id(card) -> int | None:
+    match = _INTERNAL_ID_PATTERN.search(str(card))
+    return int(match.group(1)) if match else None
+
+
 def parse_myprocurement(fragment_html: str, source_id: str = "myprocurement") -> list[TenderListing]:
     soup = BeautifulSoup(fragment_html, "html.parser")
     cards = soup.find_all("div", class_="rounded-xl")
@@ -58,6 +67,7 @@ def parse_myprocurement(fragment_html: str, source_id: str = "myprocurement") ->
 
         tender_no = _extract_tender_no(card)
         advertised_date = _extract_advertised_date(card)
+        internal_id = _extract_internal_id(card)
         fields = _extract_field_pairs(card)
 
         agency = fields.get("Agensi") or fields.get("Kementerian") or ""
@@ -81,6 +91,7 @@ def parse_myprocurement(fragment_html: str, source_id: str = "myprocurement") ->
                 closing_date=closing_date,
                 mof_code=mof_code,
                 detail_url=detail_url,
+                internal_id=internal_id,
             )
         )
 

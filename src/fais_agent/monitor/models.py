@@ -20,3 +20,4 @@ class TenderListing:
     closing_date: str | None = None
     mof_code: str | None = None
     detail_url: str | None = None
+    internal_id: int | None = None

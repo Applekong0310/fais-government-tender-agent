@@ -28,6 +28,7 @@ sources:
     name: "MyProcurement Tender"
     url: "https://myprocurement.treasury.gov.my/advertisements/tender"
     api_url: "https://myprocurement.treasury.gov.my/procurements/fetch"
+    pdf_generate_url: "https://myprocurement.treasury.gov.my/generate-pdf"
     parser: myprocurement_ajax
     enabled: true
     max_pages: 3

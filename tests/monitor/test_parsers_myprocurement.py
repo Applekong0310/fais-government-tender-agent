@@ -22,11 +22,13 @@ def test_parse_myprocurement_extracts_cards():
     assert first.detail_url.startswith(
         "https://myprocurement.treasury.gov.my/advertisements/tender/"
     )
+    assert first.internal_id == 789698
 
     second = listings[1]
     assert second.tender_ref == "myprocurement:QT260000000001097"
     assert second.mof_code == "030101"
     assert second.agency == "JABATAN KESIHATAN NEGERI SABAH"
+    assert second.internal_id == 789682
 
 
 def test_parse_myprocurement_no_cards_returns_empty_list():

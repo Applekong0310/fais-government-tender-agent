@@ -92,17 +92,48 @@ The first run treats everything currently listed as "new" (since nothing has
 been seen before) and records it in `data/processed/seen_tenders/`. Every run
 after that only reports genuinely new postings.
 
+## Document downloading (Phase 4)
+
+For every tender listing, the downloader either saves a document or records
+exactly why it couldn't - every outcome gets a metadata record under
+`data/processed/downloads/<source_id>.json`, and downloaded files go under
+`data/raw/<source_id>/`. Rules followed: public documents only, no login, no
+bypassing any restriction.
+
+- **MyProcurement** - downloads the public, auto-generated PDF summary of the
+  tender's detail page (`document_type: "generated_summary_pdf"`). Important:
+  this is a system-generated summary of the same info shown on the public
+  page - the *original* tender specification/RFQ documents require a
+  logged-in supplier account, which this project deliberately does not do.
+- **ePerolehan** - its download button requires simulating a session-based
+  form action (not a plain link), which we are **not** forcing yet per
+  instructions. Every listing gets a record with
+  `document_download_status: "manual_review_needed"`, the notice board URL,
+  and enough detail (title/agency/dates) for a human to find it manually.
+
+Re-running the downloader on the same tender does **not** re-download it -
+already-successful downloads are skipped unless `force=True` is passed.
+Network failures (timeouts, connection errors) are caught and recorded as
+`document_download_status: "failed"` with the error message, instead of
+crashing the run.
+
+Run it against whatever the monitor currently finds as new:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.monitor import check_all_sources; from fais_agent.downloader import process_monitor_results; process_monitor_results(check_all_sources())"
+```
+
 ## Running tests
 
 ```powershell
 venv\Scripts\python.exe -m pytest -v
 ```
 
-All tests must pass before any change is considered complete. A couple of
-tests under `tests/monitor/test_live_sources.py` hit the real websites and
-are skipped by default - run them manually now and then with
-`$env:RUN_LIVE_TESTS = "1"` to confirm the live sites still match what our
-parsers expect (site redesigns can silently break scraping).
+All tests must pass before any change is considered complete. A few tests
+(`tests/monitor/test_live_sources.py`, `tests/downloader/test_live_downloads.py`)
+hit the real websites and are skipped by default - run them manually now and
+then with `$env:RUN_LIVE_TESTS = "1"` to confirm the live sites still match
+what our code expects (site redesigns can silently break scraping/downloads).
 
 ## Status
 
@@ -111,7 +142,7 @@ This project is being built phase by phase. Current status:
 - [x] Environment setup (Python, Git, virtual environment, folder structure)
 - [x] Company profile & MOF codes module
 - [x] Tender monitoring module (ePerolehan + MyProcurement)
-- [ ] Tender document downloader
+- [x] Tender document downloader
 - [ ] MOF code matching engine
 - [ ] Opportunity scoring system
 - [ ] Daily report generator

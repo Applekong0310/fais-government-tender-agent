@@ -16,7 +16,7 @@ opportunities, and produces a daily morning report.
 ## Project layout
 
 ```
-config/                 Editable settings: company profile & MOF codes
+config/                 Editable settings: company profile, MOF codes, notifications
 src/fais_agent/
   profile/              Loads company profile & MOF codes
   monitor/              Checks tender website(s) for new postings
@@ -24,6 +24,8 @@ src/fais_agent/
   matcher/              Matches tenders against MOF codes
   scorer/               Scores matched opportunities
   reporter/             Generates the daily report
+  manual_review/        Manual Review AI assistant (dossiers + PDF analysis)
+  notifier/             Telegram Notification Assistant
 data/
   raw/                  Downloaded tender documents (not committed to Git)
   processed/            Working/derived data (not committed to Git)
@@ -45,7 +47,9 @@ docs/                   Additional documentation
    pip install -r requirements.txt
    ```
 4. Copy `.env.example` to `.env` and fill in any secret values (e.g. email
-   credentials for the daily report) once that phase is set up.
+   credentials for the daily report, or Telegram bot credentials - see
+   "Telegram notifications" below) once that phase is set up. `.env` is
+   gitignored, so secrets never get committed.
 
 ## Editing the company profile
 
@@ -281,6 +285,61 @@ Run the dossier generator:
 venv\Scripts\python.exe -c "from fais_agent.manual_review import generate_manual_review_dossiers; generate_manual_review_dossiers()"
 ```
 
+## Telegram notifications (Phase 8)
+
+After each daily report is generated, `generate_daily_report()` tries to send
+a short summary to Telegram - date, tenders scanned, matched tenders, high
+priority opportunities, manual review required, the top 3 opportunities, and
+the full report's file path. A failed or unconfigured Telegram send **never**
+crashes the report run - it's always a best-effort side effect.
+
+**Setup:**
+
+1. Create a bot by messaging [@BotFather](https://t.me/BotFather) on
+   Telegram and running `/newbot`. It gives you a bot token.
+2. Send your new bot any message, then open
+   `https://api.telegram.org/bot<your-token>/getUpdates` in a browser to find
+   your numeric chat ID in the JSON response (`message.chat.id`).
+3. Copy `.env.example` to `.env` (if you haven't already) and fill in:
+   ```
+   TELEGRAM_BOT_TOKEN=<your bot token>
+   TELEGRAM_CHAT_ID=<your chat id>
+   ```
+4. Edit `config/notifications.yaml` and set `telegram.enabled: true`. Both
+   this flag AND the two `.env` values must be set - otherwise nothing sends
+   (this is deliberate: a fresh checkout should never message anyone by
+   accident).
+
+**How it behaves:**
+
+- Disabled in config, or missing `.env` values → silently skipped, reported
+  internally as "not sent" (see `NotificationResult.reason`), no error raised.
+- Telegram API unreachable, rate-limited, or rejects the request → the error
+  is caught and reported the same way; the daily report itself still gets
+  written successfully.
+- No secrets are ever hardcoded - `config/notifications.yaml` only holds the
+  on/off switch; the bot token and chat ID only ever come from `.env`
+  (gitignored) or a real environment variable, which takes priority over
+  `.env` if both are set.
+
+Send a one-off test notification without running the whole pipeline:
+
+```powershell
+venv\Scripts\python.exe -c "
+from datetime import date
+from pathlib import Path
+from fais_agent.notifier import send_daily_report_notification
+result = send_daily_report_notification(
+    report_date=date.today(), total_scanned=10, matched_count=2,
+    high_priority_count=1, manual_review_count=3, top_scores=[],
+    report_path=Path('reports/example.md'),
+)
+print(result.sent, result.reason)
+"
+```
+
+Not yet wired to a schedule (no automatic 9am send) - that's a later step.
+
 ## Running tests
 
 ```powershell
@@ -305,3 +364,4 @@ This project is being built phase by phase. Current status:
 - [x] Opportunity scoring system
 - [x] Daily report generator
 - [x] Manual Review AI assistant
+- [x] Telegram notification assistant (not yet scheduled)

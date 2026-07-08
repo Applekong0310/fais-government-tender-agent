@@ -14,10 +14,12 @@ from ..matcher import storage as matcher_storage
 from ..matcher.engine import match_tenders
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
+from ..notifier.config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH
+from ..notifier.service import send_daily_report_notification
 from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
 from ..scorer import storage as scorer_storage
 from ..scorer.service import score_matches
-from .engine import render_report
+from .engine import HIGH_PRIORITY_MIN_SCORE, render_report
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
@@ -69,6 +71,8 @@ def generate_daily_report(
     download_metadata_dir: Path = download_metadata_store.DEFAULT_METADATA_DIR,
     matched_tenders_path: Path = matcher_storage.DEFAULT_OUTPUT_PATH,
     scored_opportunities_path: Path = scorer_storage.DEFAULT_OUTPUT_PATH,
+    telegram_config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
+    telegram_env_path: Path = DEFAULT_ENV_PATH,
 ) -> Path:
     """Runs the full pipeline fresh (Phases 3, 5, 6, 4) and writes the
     executive report to reports/YYYY-MM-DD-executive-report.md.
@@ -103,5 +107,18 @@ def generate_daily_report(
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / f"{today.isoformat()}-executive-report.md"
     output_path.write_text(report_text, encoding="utf-8")
+
+    high_priority_count = len([s for s in scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE])
+    send_daily_report_notification(
+        report_date=today,
+        total_scanned=len(listings),
+        matched_count=len(scores),
+        high_priority_count=high_priority_count,
+        manual_review_count=len(manual_review_dossiers),
+        top_scores=scores[:3],
+        report_path=output_path,
+        config_path=telegram_config_path,
+        env_path=telegram_env_path,
+    )
 
     return output_path

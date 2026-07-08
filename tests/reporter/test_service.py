@@ -4,6 +4,7 @@ from fais_agent.monitor.models import TenderListing
 from fais_agent.monitor.sources import TenderSource
 from fais_agent.profile.models import MofCode
 from fais_agent.reporter import service
+from fais_agent.reporter.engine import HIGH_PRIORITY_MIN_SCORE
 
 
 def _listing(ref, title, mof_code=None):
@@ -69,6 +70,54 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
     # side-effect files should also land in the redirected test paths, not the real project
     assert matched_path.exists()
     assert scored_path.exists()
+
+
+def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, monkeypatch):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+
+    listings = [
+        _listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305"),
+        _listing("b", "IRRELEVANT MEDICAL SUPPLIES TENDER", mof_code=None),
+    ]
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: listings)
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {"221305": ["stage setup"]})
+
+    captured = {}
+
+    def fake_notify(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(service, "send_daily_report_notification", fake_notify)
+
+    today = date(2026, 7, 8)
+    output_path = service.generate_daily_report(
+        today=today,
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=tmp_path / "scored_opportunities.json",
+    )
+
+    assert captured["report_date"] == today
+    assert captured["total_scanned"] == 2
+    assert captured["matched_count"] == 1
+    assert captured["manual_review_count"] == 2
+    assert len(captured["top_scores"]) == 1
+    assert captured["top_scores"][0].title == "TENDER FOR STAGE SETUP SERVICES"
+    assert captured["report_path"] == output_path
+
+    expected_high_priority = int(
+        captured["top_scores"][0].opportunity_score >= HIGH_PRIORITY_MIN_SCORE
+    )
+    assert captured["high_priority_count"] == expected_high_priority
 
 
 def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypatch):

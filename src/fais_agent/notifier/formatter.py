@@ -48,3 +48,29 @@ def build_summary_message(
     lines.append(f"Full report: {report_path}")
 
     return "\n".join(lines)
+
+
+TEST_MESSAGE = (
+    "------------------------------------\n"
+    "\U0001f916 FAIS Government Intelligence\n"
+    "\n"
+    "Telegram connection successful.\n"
+    "\n"
+    "System Status:\n"
+    "\n"
+    "✅ Tender Monitor\n"
+    "✅ Matching Engine\n"
+    "✅ Executive Report\n"
+    "✅ Telegram Notification\n"
+    "\n"
+    "Ready for production.\n"
+    "------------------------------------"
+)
+
+
+def build_test_message() -> str:
+    """The fixed setup-wizard test message (run_test_telegram.py) - a real,
+    human-checkable message a user can compare against what actually shows
+    up in their Telegram chat.
+    """
+    return TEST_MESSAGE

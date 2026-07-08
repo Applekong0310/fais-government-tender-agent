@@ -1,7 +1,7 @@
 from datetime import date
 from pathlib import Path
 
-from fais_agent.notifier.formatter import build_summary_message
+from fais_agent.notifier.formatter import build_summary_message, build_test_message
 from fais_agent.scorer.models import OpportunityScore
 
 TODAY = date(2026, 7, 9)
@@ -91,3 +91,18 @@ def test_message_handles_no_opportunities():
     )
 
     assert "Top opportunities: none today." in message
+
+
+def test_build_test_message_matches_required_format():
+    message = build_test_message()
+
+    assert message.startswith("------------------------------------")
+    assert message.endswith("------------------------------------")
+    assert "\U0001f916 FAIS Government Intelligence" in message
+    assert "Telegram connection successful." in message
+    assert "System Status:" in message
+    assert "✅ Tender Monitor" in message
+    assert "✅ Matching Engine" in message
+    assert "✅ Executive Report" in message
+    assert "✅ Telegram Notification" in message
+    assert "Ready for production." in message

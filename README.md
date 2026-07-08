@@ -305,10 +305,24 @@ crashes the report run - it's always a best-effort side effect.
    TELEGRAM_BOT_TOKEN=<your bot token>
    TELEGRAM_CHAT_ID=<your chat id>
    ```
-4. Edit `config/notifications.yaml` and set `telegram.enabled: true`. Both
-   this flag AND the two `.env` values must be set - otherwise nothing sends
-   (this is deliberate: a fresh checkout should never message anyone by
-   accident).
+4. **Verify it actually works before relying on it** - run the setup wizard:
+   ```powershell
+   venv\Scripts\python.exe run_test_telegram.py
+   ```
+   It checks, in order: the bot token is present in `.env`, the chat ID is
+   present, Telegram accepts the bot token (`getMe`), Telegram accepts the
+   chat ID (`getChat`), then sends a real test message so you can see it
+   land in your Telegram chat. It stops at the first failure and explains
+   exactly why (e.g. "Unauthorized" = wrong bot token; "chat not found" =
+   you haven't messaged the bot yet, or the chat ID is wrong) - see the
+   troubleshooting reasons it can report in `src/fais_agent/notifier/wizard.py`.
+   Exits with code `0` only once every step passes.
+5. Once the wizard passes, edit `config/notifications.yaml` and set
+   `telegram.enabled: true`. Both this flag AND the two `.env` values must
+   be set - otherwise nothing sends (this is deliberate: a fresh checkout
+   should never message anyone by accident). This project does not yet
+   schedule the daily report automatically (no 9am cron/task) - that's a
+   separate future step, run manually until then.
 
 **How it behaves:**
 
@@ -365,3 +379,4 @@ This project is being built phase by phase. Current status:
 - [x] Daily report generator
 - [x] Manual Review AI assistant
 - [x] Telegram notification assistant (not yet scheduled)
+- [x] Telegram setup wizard (`run_test_telegram.py`) - verify before scheduling

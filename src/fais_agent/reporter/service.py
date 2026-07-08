@@ -8,6 +8,7 @@ from pathlib import Path
 from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
+from ..knowledge import CompanyKnowledgeBase, DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
 from ..manual_review.engine import build_dossier
 from ..manual_review.models import ManualReviewDossier
 from ..matcher import storage as matcher_storage
@@ -38,6 +39,7 @@ def _collect_manual_review_dossiers(
     capabilities,
     keyword_map,
     agency_preferences,
+    knowledge_base: CompanyKnowledgeBase,
 ) -> list[ManualReviewDossier]:
     """Builds a Manual Review AI dossier for every listing that needs manual
     document review - not just ones that already scored a confident match,
@@ -70,6 +72,7 @@ def _collect_manual_review_dossiers(
                 capabilities=capabilities,
                 keyword_map=keyword_map,
                 winning_probability=opportunity.opportunity_score,
+                knowledge_base=knowledge_base,
             )
         )
     dossiers.sort(key=lambda dossier: dossier.predicted_match_probability, reverse=True)
@@ -85,6 +88,7 @@ def generate_daily_report(
     scored_opportunities_path: Path = scorer_storage.DEFAULT_OUTPUT_PATH,
     telegram_config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
     telegram_env_path: Path = DEFAULT_ENV_PATH,
+    knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR,
 ) -> Path:
     """Runs the full pipeline fresh (Phases 3, 5, 6, 4) and writes the
     executive report to reports/YYYY-MM-DD-executive-report.md.
@@ -98,6 +102,7 @@ def generate_daily_report(
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
     agency_preferences = load_agency_preferences()
+    knowledge_base = load_knowledge_base(knowledge_dir)
     matches = match_tenders(listings, our_mof_codes, keyword_map)
     matches_by_ref = {match.tender_ref: match for match in matches}
     matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
@@ -108,7 +113,7 @@ def generate_daily_report(
 
     manual_review_dossiers = _collect_manual_review_dossiers(
         listings, matches_by_ref, sources_by_id, raw_data_dir, download_metadata_dir,
-        our_mof_codes, capabilities, keyword_map, agency_preferences,
+        our_mof_codes, capabilities, keyword_map, agency_preferences, knowledge_base,
     )
 
     report_text = render_report(

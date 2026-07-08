@@ -23,6 +23,26 @@ data/scored_opportunities.json
 reports/*
 !reports/.gitkeep
 
+# Company knowledge base documents (CIDB/ISO certs, financial statements,
+# staff CVs, client references, etc.) - real, often sensitive company
+# documents, never committed. Only the folder structure (.gitkeep) is kept.
+knowledge/past_projects/*
+!knowledge/past_projects/.gitkeep
+knowledge/portfolio/*
+!knowledge/portfolio/.gitkeep
+knowledge/certificates/ISO/*
+!knowledge/certificates/ISO/.gitkeep
+knowledge/certificates/CIDB/*
+!knowledge/certificates/CIDB/.gitkeep
+knowledge/financial/*
+!knowledge/financial/.gitkeep
+knowledge/staff/*
+!knowledge/staff/.gitkeep
+knowledge/equipment/*
+!knowledge/equipment/.gitkeep
+knowledge/clients/*
+!knowledge/clients/.gitkeep
+
 # OS / editor noise
 .vscode/
 .idea/

@@ -22,12 +22,23 @@ checklist (CIDB/ISO/presentation/company profile/bank guarantee/past
 experience/technical proposal, plus an estimated budget) on top of either
 job - "Need X?" is a keyword detection against whatever text is available,
 so a "No" means "not detected yet", not a confirmed absence.
+
+A fourth piece, assess_readiness(), cross-references that checklist against
+our knowledge/ documents (src/fais_agent/knowledge/) to turn "does the
+tender need X?" into "are we ready for X?".
 """
 
 import re
 
+from ..knowledge.models import EMPTY_KNOWLEDGE_BASE, CompanyKnowledgeBase
 from ..profile.models import Capability, MofCode
-from .models import DocumentAnalysis, ManualReviewDossier, PredictedMofCode, RequirementsChecklist
+from .models import (
+    DocumentAnalysis,
+    ManualReviewDossier,
+    PredictedMofCode,
+    RequirementsChecklist,
+    TenderReadiness,
+)
 
 TITLE_PROBABILITY_FLOOR = 5  # a title alone rarely rules something out completely
 TITLE_PROBABILITY_BASE = 15
@@ -127,6 +138,71 @@ def build_requirements_checklist(haystack: str, winning_probability: int) -> Req
     )
 
 
+def assess_readiness(
+    checklist: RequirementsChecklist, knowledge_base: CompanyKnowledgeBase
+) -> TenderReadiness:
+    """Cross-references what this tender needs against what knowledge/
+    documents we actually have. *_ready is trivially True for anything the
+    tender doesn't need - nothing to be ready for. Presentation and
+    technical proposal have no matching knowledge/ document category, so a
+    "need" there becomes a reminder to prepare something fresh, not a gap
+    in our records.
+    """
+    cidb_ready = (not checklist.needs_cidb) or knowledge_base.cidb_certificates.has_documents
+    iso_ready = (not checklist.needs_iso) or knowledge_base.iso_certificates.has_documents
+    bank_guarantee_ready = (not checklist.needs_bank_guarantee) or knowledge_base.financial.has_documents
+    past_experience_ready = (
+        not checklist.needs_past_experience
+    ) or knowledge_base.past_projects.has_documents
+    company_profile_ready = (
+        not checklist.needs_company_profile
+    ) or knowledge_base.portfolio.has_documents
+
+    gaps = []
+    if checklist.needs_cidb and not cidb_ready:
+        gaps.append("CIDB certificate required, but none found in knowledge/certificates/CIDB/.")
+    if checklist.needs_iso and not iso_ready:
+        gaps.append("ISO certification required, but none found in knowledge/certificates/ISO/.")
+    if checklist.needs_bank_guarantee and not bank_guarantee_ready:
+        gaps.append(
+            "Bank guarantee/financial documents required, but none found in knowledge/financial/."
+        )
+    if checklist.needs_past_experience and not past_experience_ready:
+        gaps.append(
+            "Past experience evidence required, but none found in knowledge/past_projects/."
+        )
+    if checklist.needs_company_profile and not company_profile_ready:
+        gaps.append(
+            "Company profile document required, but none found in knowledge/portfolio/."
+        )
+
+    reminders = []
+    if checklist.needs_presentation:
+        reminders.append(
+            "Presentation required - not tracked in the knowledge base; prepare fresh."
+        )
+    if checklist.needs_technical_proposal:
+        reminders.append(
+            "Technical proposal required - not tracked in the knowledge base; prepare fresh."
+        )
+
+    return TenderReadiness(
+        cidb_ready=cidb_ready,
+        cidb_evidence=knowledge_base.cidb_certificates.files,
+        iso_ready=iso_ready,
+        iso_evidence=knowledge_base.iso_certificates.files,
+        bank_guarantee_ready=bank_guarantee_ready,
+        financial_evidence=knowledge_base.financial.files,
+        past_experience_ready=past_experience_ready,
+        past_experience_evidence=knowledge_base.past_projects.files,
+        company_profile_ready=company_profile_ready,
+        company_profile_evidence=knowledge_base.portfolio.files,
+        overall_ready=not gaps,
+        gaps=gaps,
+        reminders=reminders,
+    )
+
+
 def _download_instructions(
     source_id: str, title: str, agency: str, detail_url: str | None
 ) -> str:
@@ -163,6 +239,7 @@ def build_dossier(
     capabilities: list[Capability],
     keyword_map: dict[str, list[str]],
     winning_probability: int | None = None,
+    knowledge_base: CompanyKnowledgeBase | None = None,
 ) -> ManualReviewDossier:
     """winning_probability should be Phase 6's real opportunity_score for
     this tender when the caller has a full TenderListing (and so can run it
@@ -170,6 +247,11 @@ def build_dossier(
     manual_review/service.py. Falls back to this function's own
     title-based match probability when the caller doesn't have that
     context (e.g. calling build_dossier() directly/in tests).
+
+    knowledge_base should be a real load_knowledge_base() snapshot when the
+    caller has one; falls back to EMPTY_KNOWLEDGE_BASE (an in-memory
+    constant, not a disk read) so this function stays a pure text-in
+    helper usable without any knowledge/ setup.
     """
     our_codes_by_code = {code.code: code for code in our_mof_codes}
     haystack = f"{title} {agency}".lower()
@@ -184,6 +266,10 @@ def build_dossier(
         else TITLE_PROBABILITY_FLOOR
     )
 
+    checklist = build_requirements_checklist(
+        haystack, probability if winning_probability is None else winning_probability
+    )
+
     return ManualReviewDossier(
         source_id=source_id,
         tender_ref=tender_ref,
@@ -195,9 +281,8 @@ def build_dossier(
         predicted_mof_codes=predicted_codes,
         predicted_capabilities=predicted_capabilities,
         download_instructions=_download_instructions(source_id, title, agency, detail_url),
-        checklist=build_requirements_checklist(
-            haystack, probability if winning_probability is None else winning_probability
-        ),
+        checklist=checklist,
+        readiness=assess_readiness(checklist, knowledge_base or EMPTY_KNOWLEDGE_BASE),
     )
 
 
@@ -211,6 +296,7 @@ def analyze_text(
     title: str | None,
     pdf_path: str,
     winning_probability: int | None = None,
+    knowledge_base: CompanyKnowledgeBase | None = None,
 ) -> DocumentAnalysis:
     """winning_probability should be the tender's Phase 6 opportunity_score
     carried over from its ManualReviewDossier (looked up by tender_ref) when
@@ -218,11 +304,18 @@ def analyze_text(
     closing date/agency, only our confidence in the MOF match. Falls back to
     this function's own refined_match_probability when no dossier context
     is available.
+
+    knowledge_base falls back to EMPTY_KNOWLEDGE_BASE (see build_dossier)
+    when the caller doesn't supply a real load_knowledge_base() snapshot.
     """
+    knowledge_base = knowledge_base or EMPTY_KNOWLEDGE_BASE
     our_codes_by_code = {code.code: code for code in our_mof_codes}
     haystack = text.lower()
 
     if not text.strip():
+        empty_checklist = build_requirements_checklist(
+            "", 0 if winning_probability is None else winning_probability
+        )
         return DocumentAnalysis(
             tender_ref=tender_ref,
             source_id=source_id,
@@ -237,9 +330,8 @@ def analyze_text(
                 "No readable text could be extracted from this PDF - it may be a "
                 "scanned image rather than real text. Please read it manually."
             ),
-            checklist=build_requirements_checklist(
-                "", 0 if winning_probability is None else winning_probability
-            ),
+            checklist=empty_checklist,
+            readiness=assess_readiness(empty_checklist, knowledge_base),
         )
 
     # Our own registered MOF codes literally printed in the document (e.g.
@@ -288,6 +380,10 @@ def analyze_text(
                 "this document's text. It is likely not relevant to our services."
             )
 
+    checklist = build_requirements_checklist(
+        text, probability if winning_probability is None else winning_probability
+    )
+
     return DocumentAnalysis(
         tender_ref=tender_ref,
         source_id=source_id,
@@ -299,7 +395,6 @@ def analyze_text(
         found_capabilities=found_capabilities,
         refined_match_probability=probability,
         summary=summary,
-        checklist=build_requirements_checklist(
-            text, probability if winning_probability is None else winning_probability
-        ),
+        checklist=checklist,
+        readiness=assess_readiness(checklist, knowledge_base),
     )

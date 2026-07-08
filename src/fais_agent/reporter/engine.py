@@ -134,6 +134,17 @@ def _format_checklist_yes_no(checklist) -> str:
     return " | ".join(f"{label}: {'Yes' if needed else 'No'}" for label, needed in items)
 
 
+def _format_readiness(readiness) -> str:
+    items = [
+        ("CIDB", readiness.cidb_ready),
+        ("ISO", readiness.iso_ready),
+        ("Bank Guarantee", readiness.bank_guarantee_ready),
+        ("Past Experience", readiness.past_experience_ready),
+        ("Company Profile", readiness.company_profile_ready),
+    ]
+    return " | ".join(f"{label}: {'Ready' if ready else 'NOT READY'}" for label, ready in items)
+
+
 def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
     if not dossiers:
         return "_No tenders require manual review right now._\n"
@@ -141,6 +152,7 @@ def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
     blocks = []
     for i, dossier in enumerate(dossiers, start=1):
         checklist = dossier.checklist
+        readiness = dossier.readiness
         lines = [f"### {i}. {dossier.title}", ""]
         lines.append(f"- **Government Agency:** {dossier.agency}")
         lines.append(f"- **Why it is still worth reviewing:** {dossier.why_manual_review}")
@@ -151,6 +163,14 @@ def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
         lines.append(f"- **Requirements checklist:** {_format_checklist_yes_no(checklist)}")
         lines.append(f"- **Winning Probability:** {checklist.winning_probability}%")
         lines.append(f"- **Checklist notes:** {checklist.summary}")
+        lines.append(
+            f"- **Readiness (knowledge/ documents on file):** "
+            f"{'READY' if readiness.overall_ready else 'NOT READY'} - {_format_readiness(readiness)}"
+        )
+        if readiness.gaps:
+            lines.append(f"- **Gaps:** {' '.join(readiness.gaps)}")
+        if readiness.reminders:
+            lines.append(f"- **Reminders:** {' '.join(readiness.reminders)}")
         lines.append(f"- **What to manually download:** {dossier.download_instructions}")
         lines.append(
             "- **After you upload the PDF:** run "

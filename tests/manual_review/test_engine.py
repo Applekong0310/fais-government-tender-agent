@@ -1,4 +1,10 @@
-from fais_agent.manual_review.engine import analyze_text, build_dossier, build_requirements_checklist
+from fais_agent.knowledge.models import EMPTY_KNOWLEDGE_BASE, CompanyKnowledgeBase, KnowledgeCategory
+from fais_agent.manual_review.engine import (
+    analyze_text,
+    assess_readiness,
+    build_dossier,
+    build_requirements_checklist,
+)
 from fais_agent.profile.models import Capability, MofCode
 
 OUR_MOF_CODES = [
@@ -246,3 +252,107 @@ def test_analyze_text_uses_supplied_winning_probability():
     )
     assert analysis.checklist.winning_probability == 63
     assert analysis.refined_match_probability == 97  # unaffected - a separate metric
+
+
+def _knowledge_base(**overrides):
+    categories = {
+        "past_projects": KnowledgeCategory(name="past_projects", path="", files=[]),
+        "portfolio": KnowledgeCategory(name="portfolio", path="", files=[]),
+        "iso_certificates": KnowledgeCategory(name="iso_certificates", path="", files=[]),
+        "cidb_certificates": KnowledgeCategory(name="cidb_certificates", path="", files=[]),
+        "financial": KnowledgeCategory(name="financial", path="", files=[]),
+        "staff": KnowledgeCategory(name="staff", path="", files=[]),
+        "equipment": KnowledgeCategory(name="equipment", path="", files=[]),
+        "clients": KnowledgeCategory(name="clients", path="", files=[]),
+    }
+    categories.update(overrides)
+    return CompanyKnowledgeBase(**categories)
+
+
+def test_assess_readiness_ready_when_nothing_needed():
+    checklist = build_requirements_checklist("SEBUTHARGA MEMBEKAL ALAT TULIS", winning_probability=10)
+    readiness = assess_readiness(checklist, EMPTY_KNOWLEDGE_BASE)
+
+    assert readiness.overall_ready is True
+    assert readiness.gaps == []
+    assert readiness.cidb_ready is True  # trivially true - not needed
+
+
+def test_assess_readiness_flags_gap_when_needed_but_no_evidence():
+    checklist = build_requirements_checklist(
+        "Bidder must hold a valid CIDB registration.", winning_probability=50
+    )
+    readiness = assess_readiness(checklist, EMPTY_KNOWLEDGE_BASE)
+
+    assert checklist.needs_cidb is True
+    assert readiness.cidb_ready is False
+    assert readiness.overall_ready is False
+    assert any("CIDB" in gap for gap in readiness.gaps)
+
+
+def test_assess_readiness_ready_when_evidence_present():
+    checklist = build_requirements_checklist(
+        "Bidder must hold a valid CIDB registration.", winning_probability=50
+    )
+    kb = _knowledge_base(
+        cidb_certificates=KnowledgeCategory(
+            name="cidb_certificates", path="knowledge/certificates/CIDB", files=["cidb_cert.pdf"]
+        )
+    )
+    readiness = assess_readiness(checklist, kb)
+
+    assert readiness.cidb_ready is True
+    assert readiness.cidb_evidence == ["cidb_cert.pdf"]
+    assert readiness.overall_ready is True
+    assert readiness.gaps == []
+
+
+def test_assess_readiness_presentation_and_technical_proposal_are_reminders_not_gaps():
+    checklist = build_requirements_checklist(
+        "A presentation and technical proposal are required.", winning_probability=50
+    )
+    readiness = assess_readiness(checklist, EMPTY_KNOWLEDGE_BASE)
+
+    assert checklist.needs_presentation is True
+    assert checklist.needs_technical_proposal is True
+    assert readiness.gaps == []  # no knowledge/ category for these - not a document gap
+    assert readiness.overall_ready is True  # reminders don't block readiness
+    assert len(readiness.reminders) == 2
+
+
+def test_build_dossier_uses_supplied_knowledge_base():
+    kb = _knowledge_base(
+        cidb_certificates=KnowledgeCategory(
+            name="cidb_certificates", path="knowledge/certificates/CIDB", files=["cidb_cert.pdf"]
+        )
+    )
+    dossier = build_dossier(
+        source_id="eperolehan",
+        tender_ref="e:1",
+        title="TENDER REQUIRES CIDB REGISTRATION",
+        agency="Agency",
+        detail_url=None,
+        why_manual_review="x",
+        our_mof_codes=[],
+        capabilities=[],
+        keyword_map={},
+        knowledge_base=kb,
+    )
+    assert dossier.readiness.cidb_ready is True
+    assert dossier.readiness.cidb_evidence == ["cidb_cert.pdf"]
+
+
+def test_build_dossier_without_knowledge_base_defaults_to_empty():
+    dossier = build_dossier(
+        source_id="eperolehan",
+        tender_ref="e:1",
+        title="TENDER REQUIRES CIDB REGISTRATION",
+        agency="Agency",
+        detail_url=None,
+        why_manual_review="x",
+        our_mof_codes=[],
+        capabilities=[],
+        keyword_map={},
+    )
+    assert dossier.readiness.cidb_ready is False
+    assert dossier.readiness.overall_ready is False

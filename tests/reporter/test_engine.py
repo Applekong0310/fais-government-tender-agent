@@ -4,6 +4,7 @@ from fais_agent.manual_review.models import (
     ManualReviewDossier,
     PredictedMofCode,
     RequirementsChecklist,
+    TenderReadiness,
 )
 from fais_agent.reporter.engine import render_report
 from fais_agent.scorer.models import OpportunityScore
@@ -54,6 +55,26 @@ def _checklist(**overrides):
     return RequirementsChecklist(**defaults)
 
 
+def _readiness(**overrides):
+    defaults = dict(
+        cidb_ready=False,
+        cidb_evidence=[],
+        iso_ready=True,
+        iso_evidence=[],
+        bank_guarantee_ready=True,
+        financial_evidence=[],
+        past_experience_ready=True,
+        past_experience_evidence=[],
+        company_profile_ready=True,
+        company_profile_evidence=["company_profile_2026.pdf"],
+        overall_ready=False,
+        gaps=["CIDB certificate required, but none found in knowledge/certificates/CIDB/."],
+        reminders=[],
+    )
+    defaults.update(overrides)
+    return TenderReadiness(**defaults)
+
+
 def _manual_review_dossier(**overrides):
     defaults = dict(
         source_id="eperolehan",
@@ -69,6 +90,7 @@ def _manual_review_dossier(**overrides):
         predicted_capabilities=["Stage setup"],
         download_instructions="Go to the ePerolehan notice board and search for this tender.",
         checklist=_checklist(),
+        readiness=_readiness(),
     )
     defaults.update(overrides)
     return ManualReviewDossier(**defaults)
@@ -131,6 +153,9 @@ def test_manual_review_block_includes_all_required_fields():
     assert "ISO: No" in manual_section
     assert "**Winning Probability:** 40%" in manual_section
     assert "**Checklist notes:** Detected requirement(s): CIDB registration" in manual_section
+    assert "**Readiness (knowledge/ documents on file):** NOT READY" in manual_section
+    assert "CIDB: NOT READY" in manual_section
+    assert "**Gaps:** CIDB certificate required" in manual_section
     assert "**What to manually download:** Go to the ePerolehan notice board" in manual_section
     assert "analyze_uploaded_pdf" in manual_section
     assert "eperolehan:abc" in manual_section

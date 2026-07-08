@@ -1,5 +1,9 @@
 from fais_agent.manual_review import service, storage
-from fais_agent.manual_review.models import ManualReviewDossier, RequirementsChecklist
+from fais_agent.manual_review.models import (
+    ManualReviewDossier,
+    RequirementsChecklist,
+    TenderReadiness,
+)
 from fais_agent.monitor.models import TenderListing
 from fais_agent.monitor.sources import TenderSource
 from fais_agent.profile.models import Capability, MofCode
@@ -20,6 +24,26 @@ def _checklist(**overrides):
     )
     defaults.update(overrides)
     return RequirementsChecklist(**defaults)
+
+
+def _readiness(**overrides):
+    defaults = dict(
+        cidb_ready=True,
+        cidb_evidence=[],
+        iso_ready=True,
+        iso_evidence=[],
+        bank_guarantee_ready=True,
+        financial_evidence=[],
+        past_experience_ready=True,
+        past_experience_evidence=[],
+        company_profile_ready=True,
+        company_profile_evidence=[],
+        overall_ready=True,
+        gaps=[],
+        reminders=[],
+    )
+    defaults.update(overrides)
+    return TenderReadiness(**defaults)
 
 
 def _listing(ref, title, mof_code=None):
@@ -67,6 +91,64 @@ def test_generate_manual_review_dossiers_covers_weak_and_zero_matches(tmp_path, 
     saved = storage.load_dossiers(output_path)
     assert saved == dossiers
 
+    # neither title mentions CIDB/ISO/etc, so nothing is "needed" - readiness
+    # is trivially satisfied even with an empty (real, default) knowledge base
+    assert dossiers[0].readiness.overall_ready is True
+
+
+def test_generate_manual_review_dossiers_flags_gap_when_evidence_missing(tmp_path, monkeypatch):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [_listing("a", "TENDER REQUIRES CIDB REGISTRATION")])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_capabilities", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    knowledge_dir = tmp_path / "knowledge"
+    (knowledge_dir / "certificates" / "CIDB").mkdir(parents=True)
+    # no file placed inside -> CIDB certificate is required but missing
+
+    dossiers = service.generate_manual_review_dossiers(
+        output_path=tmp_path / "dossiers.json",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        knowledge_dir=knowledge_dir,
+    )
+
+    assert dossiers[0].checklist.needs_cidb is True
+    assert dossiers[0].readiness.cidb_ready is False
+    assert dossiers[0].readiness.overall_ready is False
+    assert "CIDB certificate" in dossiers[0].readiness.gaps[0]
+
+
+def test_generate_manual_review_dossiers_ready_when_evidence_present(tmp_path, monkeypatch):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [_listing("a", "TENDER REQUIRES CIDB REGISTRATION")])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_capabilities", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    knowledge_dir = tmp_path / "knowledge"
+    (knowledge_dir / "certificates" / "CIDB").mkdir(parents=True)
+    (knowledge_dir / "certificates" / "CIDB" / "cidb_cert.pdf").write_text("x")
+
+    dossiers = service.generate_manual_review_dossiers(
+        output_path=tmp_path / "dossiers.json",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        knowledge_dir=knowledge_dir,
+    )
+
+    assert dossiers[0].readiness.cidb_ready is True
+    assert dossiers[0].readiness.cidb_evidence == ["cidb_cert.pdf"]
+    assert dossiers[0].readiness.overall_ready is True
+    assert dossiers[0].readiness.gaps == []
+
 
 def test_analyze_uploaded_pdf_attaches_dossier_context(tmp_path, monkeypatch):
     dossiers_path = tmp_path / "dossiers.json"
@@ -84,6 +166,7 @@ def test_analyze_uploaded_pdf_attaches_dossier_context(tmp_path, monkeypatch):
                 predicted_capabilities=[],
                 download_instructions="Go to the notice board.",
                 checklist=_checklist(winning_probability=72),
+                readiness=_readiness(),
             )
         ],
         dossiers_path,

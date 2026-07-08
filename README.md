@@ -17,6 +17,15 @@ opportunities, and produces a daily morning report.
 
 ```
 config/                 Editable settings: company profile, MOF codes, notifications
+knowledge/              Company knowledge base: real supporting documents
+  past_projects/        (CIDB/ISO certs, financials, staff CVs, client refs -
+  portfolio/             not committed to Git; only the folder structure is)
+  certificates/ISO/
+  certificates/CIDB/
+  financial/
+  staff/
+  equipment/
+  clients/
 src/fais_agent/
   profile/              Loads company profile & MOF codes
   monitor/              Checks tender website(s) for new postings
@@ -25,6 +34,7 @@ src/fais_agent/
   scorer/               Scores matched opportunities
   reporter/             Generates the daily report
   manual_review/        Manual Review AI assistant (dossiers + PDF analysis)
+  knowledge/            Scans knowledge/ to check what documents we have on file
   notifier/             Telegram Notification Assistant
 data/
   raw/                  Downloaded tender documents (not committed to Git)
@@ -231,6 +241,40 @@ Run it:
 venv\Scripts\python.exe -c "from fais_agent.reporter import generate_daily_report; print(generate_daily_report())"
 ```
 
+## Company knowledge base
+
+`knowledge/` holds FAIS's real supporting documents - the evidence a tender
+requirements checklist gets checked against. It's gitignored except for the
+folder structure itself (`.gitkeep` files), since these are often sensitive
+company documents:
+
+```
+knowledge/
+  past_projects/          Records/evidence of past project experience
+  portfolio/               Company profile document(s) (a formatted
+                            brochure/PDF, not config/company_profile.yaml's
+                            structured data)
+  certificates/
+    ISO/                    ISO certificate(s)
+    CIDB/                   CIDB registration certificate(s)
+  financial/               Financial statements, bank guarantee capacity docs
+  staff/                   Staff CVs/resumes
+  equipment/                Equipment ownership/lists
+  clients/                  Client reference letters
+```
+
+Drop real files into whichever folders apply - filenames don't matter,
+`src/fais_agent/knowledge/` just checks whether each folder has *any* file
+in it (ignoring `.gitkeep`). Nothing here is required for the rest of the
+pipeline to run; empty folders just mean the Manual Review AI's readiness
+check below reports "NOT READY" with a gap for anything a tender needs
+that we don't have on file yet - a true, honest "we're not ready for this"
+rather than a crash or a silent guess.
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.knowledge import load_knowledge_base; kb = load_knowledge_base(); print(kb.cidb_certificates.files)"
+```
+
 ## Manual Review AI assistant (Phase 8)
 
 For every tender that needs manual document review, this gives you a
@@ -262,6 +306,15 @@ dossier includes:
   document is analyzed. Also includes **Winning Probability** - reuses
   Phase 6's own `opportunity_score` (MOF match, capability fit, category
   fit, closing-date urgency, etc.) rather than a second, separate estimate.
+- **Readiness** - cross-references the checklist above against the real
+  documents on file in `knowledge/` (see "Company knowledge base" below):
+  for each of CIDB, ISO, bank guarantee, past experience, and company
+  profile, turns "does the tender need this?" into "are we actually ready
+  for it?" - `Ready` if either the tender doesn't need it or we have a
+  matching document on file, `NOT READY` (with a specific gap listed) if
+  it's needed and nothing is on file. Presentation and technical proposal
+  aren't backed by a document category, so a need there becomes a
+  **reminder** to prepare something fresh rather than a gap.
 
 Unlike Phase 7's report (which only shows tenders that already scored a
 confident match), this covers **every** tender needing manual review, even
@@ -390,3 +443,5 @@ This project is being built phase by phase. Current status:
 - [x] Manual Review AI assistant
 - [x] Telegram notification assistant (not yet scheduled)
 - [x] Telegram setup wizard (`run_test_telegram.py`) - verify before scheduling
+- [x] Tender Requirements Checklist (Manual Review AI dossier)
+- [x] Company knowledge base + readiness check (knowledge/)

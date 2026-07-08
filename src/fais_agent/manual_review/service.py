@@ -7,6 +7,7 @@ from pathlib import Path
 from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
+from ..knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
 from ..matcher.engine import match_tender
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
@@ -23,6 +24,7 @@ def generate_manual_review_dossiers(
     output_path: Path = storage.DEFAULT_DOSSIERS_PATH,
     raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
     download_metadata_dir: Path = download_metadata_store.DEFAULT_METADATA_DIR,
+    knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR,
 ) -> list[ManualReviewDossier]:
     """Builds a dossier for every tender that currently needs manual
     document review - regardless of whether it already scored a confident
@@ -37,6 +39,7 @@ def generate_manual_review_dossiers(
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
     agency_preferences = load_agency_preferences()
+    knowledge_base = load_knowledge_base(knowledge_dir)
 
     dossiers = []
     for listing in listings:
@@ -65,6 +68,7 @@ def generate_manual_review_dossiers(
             capabilities=capabilities,
             keyword_map=keyword_map,
             winning_probability=opportunity.opportunity_score,
+            knowledge_base=knowledge_base,
         )
         dossiers.append(dossier)
 
@@ -78,6 +82,7 @@ def analyze_uploaded_pdf(
     tender_ref: str | None = None,
     dossiers_path: Path = storage.DEFAULT_DOSSIERS_PATH,
     analyses_dir: Path = storage.DEFAULT_ANALYSES_DIR,
+    knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR,
 ) -> DocumentAnalysis:
     """Once you've manually downloaded a tender's PDF (following a
     dossier's download_instructions) and saved it somewhere, point this at
@@ -107,6 +112,7 @@ def analyze_uploaded_pdf(
     our_mof_codes = load_mof_codes()
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
+    knowledge_base = load_knowledge_base(knowledge_dir)
 
     analysis = analyze_text(
         text,
@@ -118,6 +124,7 @@ def analyze_uploaded_pdf(
         title=title,
         pdf_path=str(pdf_path),
         winning_probability=winning_probability,
+        knowledge_base=knowledge_base,
     )
 
     storage.save_analysis(analysis, analyses_dir)

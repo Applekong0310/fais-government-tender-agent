@@ -39,6 +39,41 @@ class RequirementsChecklist:
 
 
 @dataclass(frozen=True)
+class TenderReadiness:
+    """Cross-references a RequirementsChecklist's "does the tender need X?"
+    against our knowledge/ documents' "do we actually HAVE X?" - turns a
+    requirement detector into a real go/no-go readiness check.
+
+    *_ready is trivially True when the tender doesn't need that item at all
+    (nothing to be ready for). Presentation and technical proposal aren't
+    backed by a knowledge/ document category, so they show up in
+    "reminders" (things to prepare) rather than "gaps" (evidence we're
+    missing) - a missing presentation isn't a document gap.
+    """
+
+    cidb_ready: bool
+    cidb_evidence: list[str]
+    iso_ready: bool
+    iso_evidence: list[str]
+    bank_guarantee_ready: bool
+    financial_evidence: list[str]
+    past_experience_ready: bool
+    past_experience_evidence: list[str]
+    company_profile_ready: bool
+    company_profile_evidence: list[str]
+    overall_ready: bool
+    gaps: list[str]
+    reminders: list[str]
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(data: dict) -> "TenderReadiness":
+        return TenderReadiness(**data)
+
+
+@dataclass(frozen=True)
 class ManualReviewDossier:
     """Everything we can tell the user about a manual-review tender BEFORE
     they've downloaded its actual document - built from title/agency text
@@ -56,6 +91,7 @@ class ManualReviewDossier:
     predicted_capabilities: list[str]
     download_instructions: str
     checklist: RequirementsChecklist
+    readiness: TenderReadiness
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -66,8 +102,16 @@ class ManualReviewDossier:
         checklist = data.get("checklist")
         if isinstance(checklist, dict):
             checklist = RequirementsChecklist(**checklist)
+        readiness = data.get("readiness")
+        if isinstance(readiness, dict):
+            readiness = TenderReadiness(**readiness)
         return ManualReviewDossier(
-            **{**data, "predicted_mof_codes": codes, "checklist": checklist}
+            **{
+                **data,
+                "predicted_mof_codes": codes,
+                "checklist": checklist,
+                "readiness": readiness,
+            }
         )
 
 
@@ -89,6 +133,7 @@ class DocumentAnalysis:
     refined_match_probability: int
     summary: str
     checklist: RequirementsChecklist
+    readiness: TenderReadiness
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -99,4 +144,14 @@ class DocumentAnalysis:
         checklist = data.get("checklist")
         if isinstance(checklist, dict):
             checklist = RequirementsChecklist(**checklist)
-        return DocumentAnalysis(**{**data, "found_mof_codes": codes, "checklist": checklist})
+        readiness = data.get("readiness")
+        if isinstance(readiness, dict):
+            readiness = TenderReadiness(**readiness)
+        return DocumentAnalysis(
+            **{
+                **data,
+                "found_mof_codes": codes,
+                "checklist": checklist,
+                "readiness": readiness,
+            }
+        )

@@ -4,6 +4,7 @@ from fais_agent.manual_review.models import (
     ManualReviewDossier,
     PredictedMofCode,
     RequirementsChecklist,
+    TenderReadiness,
 )
 
 
@@ -22,6 +23,24 @@ def _checklist():
     )
 
 
+def _readiness():
+    return TenderReadiness(
+        cidb_ready=True,
+        cidb_evidence=[],
+        iso_ready=True,
+        iso_evidence=[],
+        bank_guarantee_ready=True,
+        financial_evidence=[],
+        past_experience_ready=True,
+        past_experience_evidence=[],
+        company_profile_ready=True,
+        company_profile_evidence=[],
+        overall_ready=True,
+        gaps=[],
+        reminders=[],
+    )
+
+
 def _dossier(tender_ref="eperolehan:1"):
     return ManualReviewDossier(
         source_id="eperolehan",
@@ -35,6 +54,7 @@ def _dossier(tender_ref="eperolehan:1"):
         predicted_capabilities=["Stage setup"],
         download_instructions="Go to the notice board.",
         checklist=_checklist(),
+        readiness=_readiness(),
     )
 
 
@@ -51,6 +71,7 @@ def _analysis(tender_ref="myprocurement:1"):
         refined_match_probability=97,
         summary="Found our own registered MOF code(s)...",
         checklist=_checklist(),
+        readiness=_readiness(),
     )
 
 

@@ -7,7 +7,7 @@ language, no jargon, every number explained in context.
 
 from datetime import date
 
-from ..downloader.models import DownloadRecord
+from ..manual_review.models import ManualReviewDossier
 from ..scorer.models import OpportunityScore
 
 # Priority tiers reuse Phase 6's own star-rating thresholds (4-5 stars = 65+,
@@ -105,21 +105,50 @@ def _render_closing_soon(scores: list[OpportunityScore]) -> str:
     return header + "\n".join(rows) + "\n"
 
 
-def _render_manual_review(records: list[DownloadRecord]) -> str:
-    if not records:
+def _format_predicted_codes(dossier: ManualReviewDossier) -> str:
+    if not dossier.predicted_mof_codes:
+        return "None identified from the title/agency text alone."
+    parts = []
+    for prediction in dossier.predicted_mof_codes:
+        hits = ", ".join(prediction.keyword_hits)
+        parts.append(f"{prediction.code} ({prediction.description}) - matched on: {hits}")
+    return "; ".join(parts)
+
+
+def _format_predicted_capabilities(dossier: ManualReviewDossier) -> str:
+    if not dossier.predicted_capabilities:
+        return "None identified from the title/agency text alone."
+    return ", ".join(dossier.predicted_capabilities)
+
+
+def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
+    if not dossiers:
         return "_No tenders require manual review right now._\n"
 
-    header = "| Title | Where to check | Reason |\n"
-    header += "| --- | --- | --- |\n"
-    rows = [
-        f"| {record.title} | {record.detail_url or 'N/A'} | {record.error_message or ''} |"
-        for record in records
-    ]
-    return header + "\n".join(rows) + "\n"
+    blocks = []
+    for i, dossier in enumerate(dossiers, start=1):
+        lines = [f"### {i}. {dossier.title}", ""]
+        lines.append(f"- **Government Agency:** {dossier.agency}")
+        lines.append(f"- **Why it is still worth reviewing:** {dossier.why_manual_review}")
+        lines.append(f"- **Predicted MOF code(s):** {_format_predicted_codes(dossier)}")
+        lines.append(f"- **Predicted required capabilities:** {_format_predicted_capabilities(dossier)}")
+        lines.append(f"- **Estimated confidence:** {dossier.predicted_match_probability}%")
+        lines.append(f"- **What to manually download:** {dossier.download_instructions}")
+        lines.append(
+            "- **After you upload the PDF:** run "
+            f"`analyze_uploaded_pdf(path, tender_ref=\"{dossier.tender_ref}\")` to automatically "
+            "re-read the real document text and refine this estimate."
+        )
+        if dossier.detail_url:
+            lines.append(f"- **Link:** {dossier.detail_url}")
+        lines.append("")
+        blocks.append("\n".join(lines))
+
+    return "\n".join(blocks)
 
 
 def _build_ai_recommendations(
-    scores: list[OpportunityScore], manual_review_records: list[DownloadRecord]
+    scores: list[OpportunityScore], manual_review_dossiers: list[ManualReviewDossier]
 ) -> str:
     if not scores:
         return (
@@ -189,9 +218,9 @@ def _build_ai_recommendations(
             f"{len(urgent)} tender(s) close within {CLOSING_SOON_MAX_DAYS} days and need "
             f"prompt bid-preparation decisions"
         )
-    if manual_review_records:
+    if manual_review_dossiers:
         action_parts.append(
-            f"{len(manual_review_records)} tender document(s) require manual review on the "
+            f"{len(manual_review_dossiers)} tender document(s) require manual review on the "
             f"source website since they could not be downloaded automatically"
         )
     if not action_parts:
@@ -202,6 +231,16 @@ def _build_ai_recommendations(
     management_action = management_action[0].upper() + management_action[1:] + "."
     lines.append(f"**What action should management take today?** {management_action}")
 
+    if high_priority:
+        top = high_priority[0]
+        biggest = (
+            f"**{top.title}** ({top.agency}) - {top.opportunity_score}/100 ({top.star_rating}), "
+            f"{top.match_reason}"
+        )
+    else:
+        biggest = "None of today's opportunities stand out - keep monitoring for stronger matches."
+    lines.append(f"**What is today's biggest opportunity?** {biggest}")
+
     return "\n\n".join(lines)
 
 
@@ -209,7 +248,7 @@ def render_report(
     report_date: date,
     total_scanned: int,
     scores: list[OpportunityScore],
-    manual_review_records: list[DownloadRecord],
+    manual_review_dossiers: list[ManualReviewDossier],
 ) -> str:
     high = [s for s in scores if _tier(s) == "high"]
     medium = [s for s in scores if _tier(s) == "medium"]
@@ -225,7 +264,7 @@ def render_report(
         f"- **Total tenders scanned:** {total_scanned}\n"
         f"- **Total matched:** {len(scores)}\n"
         f"- **Total high-priority opportunities:** {len(high)}\n"
-        f"- **Total manual review items:** {len(manual_review_records)}\n"
+        f"- **Total manual review items:** {len(manual_review_dossiers)}\n"
     )
 
     sections.append("# Top Opportunities\n")
@@ -246,9 +285,14 @@ def render_report(
     sections.append(_render_closing_soon(scores))
 
     sections.append("# Manual Review Required\n")
-    sections.append(_render_manual_review(manual_review_records))
+    sections.append(
+        "_Manual Review AI: for every tender that could not be downloaded automatically, "
+        "an estimate of relevance, likely MOF codes/capabilities, and exact download "
+        "instructions - built from title/agency text alone until you upload the real PDF._\n"
+    )
+    sections.append(_render_manual_review(manual_review_dossiers))
 
     sections.append("# AI Recommendations\n")
-    sections.append(_build_ai_recommendations(scores, manual_review_records))
+    sections.append(_build_ai_recommendations(scores, manual_review_dossiers))
 
     return "\n".join(sections) + "\n"

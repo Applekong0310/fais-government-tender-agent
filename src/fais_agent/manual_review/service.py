@@ -1,0 +1,106 @@
+"""Orchestrates the Manual Review AI assistant: building dossiers for tenders
+that need manual review, and analyzing documents once you upload one.
+"""
+
+from pathlib import Path
+
+from ..downloader import metadata_store as download_metadata_store
+from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
+from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
+from ..matcher.service import fetch_all_current_listings
+from ..monitor.sources import load_tender_sources
+from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
+from . import storage
+from .engine import analyze_text, build_dossier
+from .models import DocumentAnalysis, ManualReviewDossier
+from .pdf_extract import extract_text
+
+
+def generate_manual_review_dossiers(
+    output_path: Path = storage.DEFAULT_DOSSIERS_PATH,
+    raw_data_dir: Path = DEFAULT_RAW_DATA_DIR,
+    download_metadata_dir: Path = download_metadata_store.DEFAULT_METADATA_DIR,
+) -> list[ManualReviewDossier]:
+    """Builds a dossier for every tender that currently needs manual
+    document review - regardless of whether it already scored a confident
+    MOF match. A weak or zero keyword match still gets a probability
+    estimate here, since that's exactly when a human reviewing the tender
+    by hand benefits most from an estimate instead of silence.
+    """
+    listings = fetch_all_current_listings()
+    sources_by_id = {source.id: source for source in load_tender_sources()}
+
+    our_mof_codes = load_mof_codes()
+    capabilities = load_capabilities()
+    keyword_map = load_tender_keywords()
+
+    dossiers = []
+    for listing in listings:
+        source = sources_by_id.get(listing.source_id)
+        if source is None:
+            continue
+
+        record = process_listing(listing, source, raw_data_dir, download_metadata_dir)
+        if record.document_download_status != STATUS_MANUAL_REVIEW_NEEDED:
+            continue
+
+        dossier = build_dossier(
+            source_id=listing.source_id,
+            tender_ref=listing.tender_ref,
+            title=listing.title,
+            agency=listing.agency,
+            detail_url=record.detail_url,
+            why_manual_review=record.error_message or "Manual review required.",
+            our_mof_codes=our_mof_codes,
+            capabilities=capabilities,
+            keyword_map=keyword_map,
+        )
+        dossiers.append(dossier)
+
+    dossiers.sort(key=lambda dossier: dossier.predicted_match_probability, reverse=True)
+    storage.save_dossiers(dossiers, output_path)
+    return dossiers
+
+
+def analyze_uploaded_pdf(
+    pdf_path: Path,
+    tender_ref: str | None = None,
+    dossiers_path: Path = storage.DEFAULT_DOSSIERS_PATH,
+    analyses_dir: Path = storage.DEFAULT_ANALYSES_DIR,
+) -> DocumentAnalysis:
+    """Once you've manually downloaded a tender's PDF (following a
+    dossier's download_instructions) and saved it somewhere, point this at
+    the file and it reads + analyzes it automatically.
+
+    If tender_ref matches a previously generated dossier, that dossier's
+    title/agency context is attached to the result for readability.
+    """
+    text = extract_text(pdf_path)
+
+    title = None
+    source_id = None
+    if tender_ref:
+        dossier = next(
+            (d for d in storage.load_dossiers(dossiers_path) if d.tender_ref == tender_ref), None
+        )
+        if dossier is not None:
+            title = dossier.title
+            source_id = dossier.source_id
+
+    our_mof_codes = load_mof_codes()
+    capabilities = load_capabilities()
+    keyword_map = load_tender_keywords()
+
+    analysis = analyze_text(
+        text,
+        our_mof_codes,
+        capabilities,
+        keyword_map,
+        tender_ref=tender_ref,
+        source_id=source_id,
+        title=title,
+        pdf_path=str(pdf_path),
+    )
+
+    storage.save_analysis(analysis, analyses_dir)
+    return analysis

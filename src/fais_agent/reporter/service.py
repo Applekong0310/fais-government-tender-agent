@@ -6,13 +6,15 @@ from datetime import date
 from pathlib import Path
 
 from ..downloader import metadata_store as download_metadata_store
-from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED, DownloadRecord
+from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
+from ..manual_review.engine import build_dossier
+from ..manual_review.models import ManualReviewDossier
 from ..matcher import storage as matcher_storage
 from ..matcher.engine import match_tenders
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
-from ..profile import load_mof_codes, load_tender_keywords
+from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
 from ..scorer import storage as scorer_storage
 from ..scorer.service import score_matches
 from .engine import render_report
@@ -21,19 +23,43 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
 
 
-def _collect_manual_review_records(
-    scores, listings_by_ref, sources_by_id, raw_data_dir: Path, metadata_dir: Path
-) -> list[DownloadRecord]:
-    records = []
-    for score in scores:
-        listing = listings_by_ref.get(score.tender_ref)
-        source = sources_by_id.get(score.source_id)
-        if listing is None or source is None:
+def _collect_manual_review_dossiers(
+    listings,
+    sources_by_id,
+    raw_data_dir: Path,
+    metadata_dir: Path,
+    our_mof_codes,
+    capabilities,
+    keyword_map,
+) -> list[ManualReviewDossier]:
+    """Builds a Manual Review AI dossier for every listing that needs manual
+    document review - not just ones that already scored a confident match,
+    since a human checking a weak-match tender by hand benefits most from a
+    probability estimate instead of silence (same reasoning as Phase 8).
+    """
+    dossiers = []
+    for listing in listings:
+        source = sources_by_id.get(listing.source_id)
+        if source is None:
             continue
         record = process_listing(listing, source, raw_data_dir, metadata_dir)
-        if record.document_download_status == STATUS_MANUAL_REVIEW_NEEDED:
-            records.append(record)
-    return records
+        if record.document_download_status != STATUS_MANUAL_REVIEW_NEEDED:
+            continue
+        dossiers.append(
+            build_dossier(
+                source_id=listing.source_id,
+                tender_ref=listing.tender_ref,
+                title=listing.title,
+                agency=listing.agency,
+                detail_url=record.detail_url,
+                why_manual_review=record.error_message or "Manual review required.",
+                our_mof_codes=our_mof_codes,
+                capabilities=capabilities,
+                keyword_map=keyword_map,
+            )
+        )
+    dossiers.sort(key=lambda dossier: dossier.predicted_match_probability, reverse=True)
+    return dossiers
 
 
 def generate_daily_report(
@@ -50,10 +76,10 @@ def generate_daily_report(
     today = today or date.today()
 
     listings = fetch_all_current_listings()
-    listings_by_ref = {listing.tender_ref: listing for listing in listings}
     sources_by_id = {source.id: source for source in load_tender_sources()}
 
     our_mof_codes = load_mof_codes()
+    capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
     matches = match_tenders(listings, our_mof_codes, keyword_map)
     matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
@@ -62,15 +88,16 @@ def generate_daily_report(
     scores.sort(key=lambda score: score.opportunity_score, reverse=True)
     scorer_storage.save_scores(scores, scored_opportunities_path)
 
-    manual_review_records = _collect_manual_review_records(
-        scores, listings_by_ref, sources_by_id, raw_data_dir, download_metadata_dir
+    manual_review_dossiers = _collect_manual_review_dossiers(
+        listings, sources_by_id, raw_data_dir, download_metadata_dir,
+        our_mof_codes, capabilities, keyword_map,
     )
 
     report_text = render_report(
         report_date=today,
         total_scanned=len(listings),
         scores=scores,
-        manual_review_records=manual_review_records,
+        manual_review_dossiers=manual_review_dossiers,
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)

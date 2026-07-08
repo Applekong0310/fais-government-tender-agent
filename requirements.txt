@@ -2,3 +2,4 @@ pytest
 pyyaml
 requests
 beautifulsoup4
+pypdf

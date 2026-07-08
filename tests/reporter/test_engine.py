@@ -1,6 +1,6 @@
 from datetime import date
 
-from fais_agent.downloader.models import STATUS_MANUAL_REVIEW_NEEDED, DownloadRecord
+from fais_agent.manual_review.models import ManualReviewDossier, PredictedMofCode
 from fais_agent.reporter.engine import render_report
 from fais_agent.scorer.models import OpportunityScore
 
@@ -33,21 +33,27 @@ def _score(**overrides):
     return OpportunityScore(**defaults)
 
 
-def _manual_review_record(**overrides):
+def _manual_review_dossier(**overrides):
     defaults = dict(
         source_id="eperolehan",
         tender_ref="eperolehan:abc",
         title="Manual review tender",
-        document_download_status=STATUS_MANUAL_REVIEW_NEEDED,
+        agency="Sample Agency",
         detail_url="https://www.eperolehan.gov.my/quotation-tender-notice",
-        error_message="Requires manual check.",
+        why_manual_review="Requires manual check.",
+        predicted_match_probability=40,
+        predicted_mof_codes=[
+            PredictedMofCode(code="221305", description="Stage setup", keyword_hits=["stage"])
+        ],
+        predicted_capabilities=["Stage setup"],
+        download_instructions="Go to the ePerolehan notice board and search for this tender.",
     )
     defaults.update(overrides)
-    return DownloadRecord(**defaults)
+    return ManualReviewDossier(**defaults)
 
 
 def test_render_report_with_no_matches():
-    report = render_report(TODAY, total_scanned=50, scores=[], manual_review_records=[])
+    report = render_report(TODAY, total_scanned=50, scores=[], manual_review_dossiers=[])
 
     assert "# Executive Summary" in report
     assert "**Total tenders scanned:** 50" in report
@@ -68,7 +74,7 @@ def test_render_report_all_sections_present():
         TODAY,
         total_scanned=100,
         scores=[high, medium, low],
-        manual_review_records=[_manual_review_record()],
+        manual_review_dossiers=[_manual_review_dossier()],
     )
 
     for heading in [
@@ -88,6 +94,21 @@ def test_render_report_all_sections_present():
     assert "Manual review tender" in report
 
 
+def test_manual_review_block_includes_all_required_fields():
+    dossier = _manual_review_dossier()
+    report = render_report(TODAY, total_scanned=5, scores=[], manual_review_dossiers=[dossier])
+
+    manual_section = report.split("# Manual Review Required")[1].split("# AI Recommendations")[0]
+    assert "**Government Agency:** Sample Agency" in manual_section
+    assert "**Why it is still worth reviewing:** Requires manual check." in manual_section
+    assert "**Predicted MOF code(s):** 221305 (Stage setup) - matched on: stage" in manual_section
+    assert "**Predicted required capabilities:** Stage setup" in manual_section
+    assert "**Estimated confidence:** 40%" in manual_section
+    assert "**What to manually download:** Go to the ePerolehan notice board" in manual_section
+    assert "analyze_uploaded_pdf" in manual_section
+    assert "eperolehan:abc" in manual_section
+
+
 def test_executive_summary_counts_are_correct():
     high = _score()
     medium = _score(tender_ref="b", opportunity_score=50, star_rating="★★★☆☆")
@@ -95,7 +116,7 @@ def test_executive_summary_counts_are_correct():
         TODAY,
         total_scanned=42,
         scores=[high, medium],
-        manual_review_records=[_manual_review_record()],
+        manual_review_dossiers=[_manual_review_dossier()],
     )
 
     assert "**Total tenders scanned:** 42" in report
@@ -106,7 +127,7 @@ def test_executive_summary_counts_are_correct():
 
 def test_top_opportunity_block_includes_all_required_fields():
     score = _score()
-    report = render_report(TODAY, total_scanned=10, scores=[score], manual_review_records=[])
+    report = render_report(TODAY, total_scanned=10, scores=[score], manual_review_dossiers=[])
 
     assert "**Government Agency:** Sample Agency" in report
     assert "**Closing Date:**" in report
@@ -129,7 +150,7 @@ def test_closing_soon_includes_only_tenders_within_seven_days():
         star_rating="★★☆☆☆",
     )
 
-    report = render_report(TODAY, total_scanned=5, scores=[soon, far], manual_review_records=[])
+    report = render_report(TODAY, total_scanned=5, scores=[soon, far], manual_review_dossiers=[])
 
     closing_soon_section = report.split("# Closing Soon")[1].split("# Manual Review Required")[0]
     assert "Sample Tender" in closing_soon_section
@@ -138,7 +159,7 @@ def test_closing_soon_includes_only_tenders_within_seven_days():
 
 def test_already_closed_tender_excluded_from_closing_soon():
     closed = _score(days_remaining=-2, closing_date="01/07/2026")
-    report = render_report(TODAY, total_scanned=5, scores=[closed], manual_review_records=[])
+    report = render_report(TODAY, total_scanned=5, scores=[closed], manual_review_dossiers=[])
 
     closing_soon_section = report.split("# Closing Soon")[1].split("# Manual Review Required")[0]
     assert "No opportunities are closing within" in closing_soon_section
@@ -150,9 +171,9 @@ def test_ai_recommendations_mentions_urgent_and_manual_review_counts():
         TODAY,
         total_scanned=5,
         scores=[urgent],
-        manual_review_records=[
-            _manual_review_record(),
-            _manual_review_record(tender_ref="eperolehan:def"),
+        manual_review_dossiers=[
+            _manual_review_dossier(),
+            _manual_review_dossier(tender_ref="eperolehan:def"),
         ],
     )
 
@@ -163,7 +184,7 @@ def test_ai_recommendations_mentions_urgent_and_manual_review_counts():
 
 def test_ai_recommendations_lists_low_priority_as_ignorable():
     low = _score(opportunity_score=20, star_rating="★☆☆☆☆", days_remaining=30)
-    report = render_report(TODAY, total_scanned=5, scores=[low], manual_review_records=[])
+    report = render_report(TODAY, total_scanned=5, scores=[low], manual_review_dossiers=[])
 
     ai_section = report.split("# AI Recommendations")[1]
     assert "Which opportunities can be ignored?" in ai_section

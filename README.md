@@ -202,12 +202,16 @@ Opportunities** (full detail on every high-priority tender - agency, title,
 closing date, score, star rating, matching MOF code(s), why it matched, risk
 level, recommended action), **Medium Opportunities** and **Low
 Opportunities** (compact tables), **Closing Soon** (anything closing within
-7 days, across all priority levels), **Manual Review Required** (documents
-that couldn't be auto-downloaded), and **AI Recommendations** - a plain-
-English summary answering: what to focus on today, which tender to submit
-first, what can be ignored, and what management should do today. This
-section is generated from the actual numbers in the report, not a canned
-template.
+7 days, across all priority levels), **Manual Review Required** (a full
+Manual Review AI dossier - see Phase 8 below - for *every* tender that
+couldn't be auto-downloaded, including ones with a weak or zero keyword
+match: why it's still worth a human look, predicted MOF code(s) and
+capabilities, an estimated confidence %, and exactly what to manually
+download, plus the command to run once you've uploaded the real PDF), and
+**AI Recommendations** - a plain-English summary answering: what to focus on
+today, which tender to submit first, what can be ignored, what management
+should do today, and today's single biggest opportunity. This section is
+generated from the actual numbers in the report, not a canned template.
 
 "High/medium/low priority" reuses Phase 6's own star-rating thresholds (4-5
 stars = high, 3 stars = medium, 1-2 stars = low), so the tiers here always
@@ -221,6 +225,60 @@ Run it:
 
 ```powershell
 venv\Scripts\python.exe -c "from fais_agent.reporter import generate_daily_report; print(generate_daily_report())"
+```
+
+## Manual Review AI assistant (Phase 8)
+
+For every tender that needs manual document review, this gives you a
+dossier - built from the tender's title/agency text alone, since we don't
+have its document yet - and then a much more confident analysis once you've
+manually downloaded that document and handed it back to the tool.
+
+**Before you have the document** (`generate_manual_review_dossiers()`), each
+dossier includes:
+
+- **Why it needs manual review** (e.g. ePerolehan's download button needs a
+  session-based form action we don't automate; MyProcurement listings
+  missing a usable link/id).
+- **Predicted matching probability** (0-100%) - a rough estimate from
+  keyword hits in the title/agency text. Deliberately capped below the
+  confidence of a real document match (max 80%) since it's only a guess.
+- **Estimated MOF code(s)** that might apply, with which keywords triggered
+  the guess.
+- **Predicted capabilities** of ours the tender's wording suggests.
+- **Exact download instructions** - tailored per source, telling you exactly
+  where to go and what to click.
+
+Unlike Phase 7's report (which only shows tenders that already scored a
+confident match), this covers **every** tender needing manual review, even
+ones with a weak or zero keyword match - that's exactly when a human
+reviewing ePerolehan by hand benefits most from a probability estimate
+instead of silence.
+
+**Once you've manually downloaded a tender's PDF** and saved it anywhere on
+your computer, hand it back to the tool and it reads the real text and
+re-assesses:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.manual_review import analyze_uploaded_pdf; a = analyze_uploaded_pdf(r'C:\path\to\downloaded_tender.pdf', tender_ref='myprocurement:QT123'); print(a.summary)"
+```
+
+Finding one of our own registered MOF codes literally printed in the real
+document (e.g. "Kod Bidang: 221305") is treated as a near-certain match
+(97%) - far more trustworthy than any title-based guess. `tender_ref` is
+optional; pass it when you have it (from a dossier) to also attach the
+tender's title for readability. If the PDF turns out to be a scanned image
+with no real text layer, the tool tells you that plainly instead of
+guessing.
+
+Dossiers are saved to `data/processed/manual_review_dossiers.json`; document
+analyses are saved individually under `data/processed/document_analyses/`
+(both gitignored - generated output).
+
+Run the dossier generator:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.manual_review import generate_manual_review_dossiers; generate_manual_review_dossiers()"
 ```
 
 ## Running tests
@@ -246,3 +304,4 @@ This project is being built phase by phase. Current status:
 - [x] MOF code matching engine
 - [x] Opportunity scoring system
 - [x] Daily report generator
+- [x] Manual Review AI assistant

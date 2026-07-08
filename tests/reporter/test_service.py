@@ -17,6 +17,7 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
 
     listings = [
         _listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305"),
@@ -52,11 +53,18 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
     assert "**Total tenders scanned:** 2" in content
     assert "**Total matched:** 1" in content
     assert "TENDER FOR STAGE SETUP SERVICES" in content
-    assert "IRRELEVANT MEDICAL SUPPLIES TENDER" not in content
 
-    # ePerolehan's parser always needs manual review (no automated download path)
-    assert "# Manual Review Required" in content
-    assert "https://example.com" in content
+    top_opportunities = content.split("# Top Opportunities")[1].split("# Medium Opportunities")[0]
+    assert "IRRELEVANT MEDICAL SUPPLIES TENDER" not in top_opportunities
+
+    # ePerolehan's parser always needs manual review (no automated download path) -
+    # the Manual Review AI dossier covers BOTH listings, even the zero-match one,
+    # since a human reviewing by hand benefits from a probability estimate either way.
+    manual_review = content.split("# Manual Review Required")[1].split("# AI Recommendations")[0]
+    assert "TENDER FOR STAGE SETUP SERVICES" in manual_review
+    assert "IRRELEVANT MEDICAL SUPPLIES TENDER" in manual_review
+    assert "https://example.com" in manual_review
+    assert "Estimated confidence" in manual_review
 
     # side-effect files should also land in the redirected test paths, not the real project
     assert matched_path.exists()
@@ -68,6 +76,7 @@ def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypat
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})

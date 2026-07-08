@@ -258,6 +258,7 @@ def _knowledge_base(**overrides):
     categories = {
         "past_projects": KnowledgeCategory(name="past_projects", path="", files=[]),
         "portfolio": KnowledgeCategory(name="portfolio", path="", files=[]),
+        "company_profile": KnowledgeCategory(name="company_profile", path="", files=[]),
         "iso_certificates": KnowledgeCategory(name="iso_certificates", path="", files=[]),
         "cidb_certificates": KnowledgeCategory(name="cidb_certificates", path="", files=[]),
         "financial": KnowledgeCategory(name="financial", path="", files=[]),
@@ -276,6 +277,7 @@ def test_assess_readiness_ready_when_nothing_needed():
     assert readiness.overall_ready is True
     assert readiness.gaps == []
     assert readiness.cidb_ready is True  # trivially true - not needed
+    assert readiness.readiness_percentage == 100  # nothing needed = nothing to be short on
 
 
 def test_assess_readiness_flags_gap_when_needed_but_no_evidence():
@@ -288,6 +290,7 @@ def test_assess_readiness_flags_gap_when_needed_but_no_evidence():
     assert readiness.cidb_ready is False
     assert readiness.overall_ready is False
     assert any("CIDB" in gap for gap in readiness.gaps)
+    assert readiness.readiness_percentage == 0  # only thing needed, and it's missing
 
 
 def test_assess_readiness_ready_when_evidence_present():
@@ -296,7 +299,7 @@ def test_assess_readiness_ready_when_evidence_present():
     )
     kb = _knowledge_base(
         cidb_certificates=KnowledgeCategory(
-            name="cidb_certificates", path="knowledge/certificates/CIDB", files=["cidb_cert.pdf"]
+            name="cidb_certificates", path="knowledge/certificates/cidb", files=["cidb_cert.pdf"]
         )
     )
     readiness = assess_readiness(checklist, kb)
@@ -305,6 +308,32 @@ def test_assess_readiness_ready_when_evidence_present():
     assert readiness.cidb_evidence == ["cidb_cert.pdf"]
     assert readiness.overall_ready is True
     assert readiness.gaps == []
+    assert readiness.readiness_percentage == 100
+
+
+def test_assess_readiness_percentage_reflects_partial_readiness():
+    checklist = build_requirements_checklist(
+        "Bidder must hold a valid CIDB registration and ISO 9001 certification "
+        "and submit a company profile.",
+        winning_probability=50,
+    )
+    assert checklist.needs_cidb is True
+    assert checklist.needs_iso is True
+    assert checklist.needs_company_profile is True
+
+    kb = _knowledge_base(
+        cidb_certificates=KnowledgeCategory(
+            name="cidb_certificates", path="knowledge/certificates/cidb", files=["cidb_cert.pdf"]
+        )
+    )  # ISO and company profile still missing
+    readiness = assess_readiness(checklist, kb)
+
+    assert readiness.cidb_ready is True
+    assert readiness.iso_ready is False
+    assert readiness.company_profile_ready is False
+    assert readiness.readiness_percentage == 33  # 1 of 3 needed items ready
+    assert readiness.overall_ready is False
+    assert len(readiness.gaps) == 2
 
 
 def test_assess_readiness_presentation_and_technical_proposal_are_reminders_not_gaps():
@@ -317,7 +346,30 @@ def test_assess_readiness_presentation_and_technical_proposal_are_reminders_not_
     assert checklist.needs_technical_proposal is True
     assert readiness.gaps == []  # no knowledge/ category for these - not a document gap
     assert readiness.overall_ready is True  # reminders don't block readiness
+    assert readiness.readiness_percentage == 100  # neither is a tracked/document-backed item
     assert len(readiness.reminders) == 2
+
+
+def test_assess_readiness_company_profile_checks_company_profile_folder_not_portfolio():
+    checklist = build_requirements_checklist(
+        "A company profile must be submitted.", winning_probability=50
+    )
+    kb_with_portfolio_only = _knowledge_base(
+        portfolio=KnowledgeCategory(name="portfolio", path="knowledge/portfolio", files=["brochure.pdf"])
+    )
+    readiness = assess_readiness(checklist, kb_with_portfolio_only)
+
+    # portfolio/ having files does NOT satisfy "needs company profile" -
+    # only knowledge/company_profile/ does
+    assert readiness.company_profile_ready is False
+
+    kb_with_company_profile = _knowledge_base(
+        company_profile=KnowledgeCategory(
+            name="company_profile", path="knowledge/company_profile", files=["profile.pdf"]
+        )
+    )
+    readiness = assess_readiness(checklist, kb_with_company_profile)
+    assert readiness.company_profile_ready is True
 
 
 def test_build_dossier_uses_supplied_knowledge_base():

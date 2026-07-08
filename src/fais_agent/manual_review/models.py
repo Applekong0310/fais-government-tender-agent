@@ -49,6 +49,12 @@ class TenderReadiness:
     backed by a knowledge/ document category, so they show up in
     "reminders" (things to prepare) rather than "gaps" (evidence we're
     missing) - a missing presentation isn't a document gap.
+
+    readiness_percentage is the share of what this SPECIFIC tender actually
+    needs (out of CIDB/ISO/bank guarantee/past experience/company profile)
+    that we're ready for - 100% when the tender needs none of them (nothing
+    to be short on), not when our knowledge base happens to be fully
+    populated.
     """
 
     cidb_ready: bool
@@ -62,6 +68,7 @@ class TenderReadiness:
     company_profile_ready: bool
     company_profile_evidence: list[str]
     overall_ready: bool
+    readiness_percentage: int
     gaps: list[str]
     reminders: list[str]
 

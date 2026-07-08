@@ -39,6 +39,7 @@ def _readiness(**overrides):
         company_profile_ready=True,
         company_profile_evidence=[],
         overall_ready=True,
+        readiness_percentage=100,
         gaps=[],
         reminders=[],
     )

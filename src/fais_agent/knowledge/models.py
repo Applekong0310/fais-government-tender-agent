@@ -38,6 +38,7 @@ class CompanyKnowledgeBase:
 
     past_projects: KnowledgeCategory
     portfolio: KnowledgeCategory
+    company_profile: KnowledgeCategory
     iso_certificates: KnowledgeCategory
     cidb_certificates: KnowledgeCategory
     financial: KnowledgeCategory
@@ -65,6 +66,7 @@ def _empty_category(name: str) -> KnowledgeCategory:
 EMPTY_KNOWLEDGE_BASE = CompanyKnowledgeBase(
     past_projects=_empty_category("past_projects"),
     portfolio=_empty_category("portfolio"),
+    company_profile=_empty_category("company_profile"),
     iso_certificates=_empty_category("iso_certificates"),
     cidb_certificates=_empty_category("cidb_certificates"),
     financial=_empty_category("financial"),

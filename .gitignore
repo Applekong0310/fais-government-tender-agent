@@ -25,23 +25,25 @@ reports/*
 
 # Company knowledge base documents (CIDB/ISO certs, financial statements,
 # staff CVs, client references, etc.) - real, often sensitive company
-# documents, never committed. Only the folder structure (.gitkeep) is kept.
+# documents, never committed. Only each folder's README.md is kept.
 knowledge/past_projects/*
-!knowledge/past_projects/.gitkeep
+!knowledge/past_projects/README.md
 knowledge/portfolio/*
-!knowledge/portfolio/.gitkeep
-knowledge/certificates/ISO/*
-!knowledge/certificates/ISO/.gitkeep
-knowledge/certificates/CIDB/*
-!knowledge/certificates/CIDB/.gitkeep
+!knowledge/portfolio/README.md
+knowledge/company_profile/*
+!knowledge/company_profile/README.md
+knowledge/certificates/iso/*
+!knowledge/certificates/iso/README.md
+knowledge/certificates/cidb/*
+!knowledge/certificates/cidb/README.md
 knowledge/financial/*
-!knowledge/financial/.gitkeep
+!knowledge/financial/README.md
 knowledge/staff/*
-!knowledge/staff/.gitkeep
+!knowledge/staff/README.md
 knowledge/equipment/*
-!knowledge/equipment/.gitkeep
+!knowledge/equipment/README.md
 knowledge/clients/*
-!knowledge/clients/.gitkeep
+!knowledge/clients/README.md
 
 # OS / editor noise
 .vscode/

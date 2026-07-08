@@ -19,9 +19,10 @@ opportunities, and produces a daily morning report.
 config/                 Editable settings: company profile, MOF codes, notifications
 knowledge/              Company knowledge base: real supporting documents
   past_projects/        (CIDB/ISO certs, financials, staff CVs, client refs -
-  portfolio/             not committed to Git; only the folder structure is)
-  certificates/ISO/
-  certificates/CIDB/
+  company_profile/       not committed to Git; only each README.md is)
+  portfolio/
+  certificates/iso/
+  certificates/cidb/
   financial/
   staff/
   equipment/
@@ -241,35 +242,59 @@ Run it:
 venv\Scripts\python.exe -c "from fais_agent.reporter import generate_daily_report; print(generate_daily_report())"
 ```
 
-## Company knowledge base
+## Company knowledge base & Proposal Readiness Checker
 
-`knowledge/` holds FAIS's real supporting documents - the evidence a tender
-requirements checklist gets checked against. It's gitignored except for the
-folder structure itself (`.gitkeep` files), since these are often sensitive
-company documents:
+`knowledge/` holds FAIS's real supporting documents - the evidence a
+tender's Requirements Checklist gets checked against to answer "are we
+actually ready to bid on this?". It's gitignored except each folder's
+`README.md`, since these are often sensitive company documents:
 
 ```
 knowledge/
   past_projects/          Records/evidence of past project experience
-  portfolio/               Company profile document(s) (a formatted
-                            brochure/PDF, not config/company_profile.yaml's
-                            structured data)
+  company_profile/        The formal company profile document (a
+                           formatted brochure/PDF - not
+                           config/company_profile.yaml's structured data,
+                           which is separate and unaffected)
+  portfolio/               Marketing/portfolio materials (not currently
+                            cross-checked by the readiness checker)
   certificates/
-    ISO/                    ISO certificate(s)
-    CIDB/                   CIDB registration certificate(s)
+    iso/                    ISO certificate(s)
+    cidb/                   CIDB registration certificate(s)
   financial/               Financial statements, bank guarantee capacity docs
-  staff/                   Staff CVs/resumes
-  equipment/                Equipment ownership/lists
-  clients/                  Client reference letters
+  staff/                   Staff CVs/resumes (not currently cross-checked)
+  equipment/                Equipment ownership/lists (not currently cross-checked)
+  clients/                  Client reference letters (not currently cross-checked)
 ```
 
-Drop real files into whichever folders apply - filenames don't matter,
-`src/fais_agent/knowledge/` just checks whether each folder has *any* file
-in it (ignoring `.gitkeep`). Nothing here is required for the rest of the
-pipeline to run; empty folders just mean the Manual Review AI's readiness
-check below reports "NOT READY" with a gap for anything a tender needs
-that we don't have on file yet - a true, honest "we're not ready for this"
-rather than a crash or a silent guess.
+Every folder has its own `README.md` explaining exactly what to put there.
+Drop real files in alongside it - filenames don't matter,
+`src/fais_agent/knowledge/` just checks whether each folder has *any* real
+file in it (ignoring `.gitkeep` and `README.md`).
+
+**The Proposal Readiness Checker** (`manual_review.assess_readiness()`)
+cross-references each tender's Requirements Checklist against this
+knowledge base, one category at a time:
+
+| Tender requires...   | Checked against              |
+| --------------------- | ----------------------------- |
+| CIDB                   | `knowledge/certificates/cidb/` |
+| ISO                    | `knowledge/certificates/iso/`  |
+| Past experience         | `knowledge/past_projects/`     |
+| Company profile          | `knowledge/company_profile/`   |
+| Bank guarantee/financial  | `knowledge/financial/`        |
+
+For each, a document present → **Ready**; required but nothing on file →
+**Missing** (listed as a concrete gap). Presentation and technical
+proposal aren't backed by a document category, so a requirement there
+becomes a reminder to prepare something fresh, not a "Missing" gap. Also
+reports a **readiness percentage** - the share of what *this specific
+tender* needs that we're actually ready for (100% if it needs none of the
+above, not just because the knowledge base happens to be full).
+
+Nothing here is required for the rest of the pipeline to run - empty
+folders just mean the checker honestly reports "Missing" with 0% instead
+of crashing or silently guessing.
 
 ```powershell
 venv\Scripts\python.exe -c "from fais_agent.knowledge import load_knowledge_base; kb = load_knowledge_base(); print(kb.cidb_certificates.files)"
@@ -306,15 +331,18 @@ dossier includes:
   document is analyzed. Also includes **Winning Probability** - reuses
   Phase 6's own `opportunity_score` (MOF match, capability fit, category
   fit, closing-date urgency, etc.) rather than a second, separate estimate.
-- **Readiness** - cross-references the checklist above against the real
-  documents on file in `knowledge/` (see "Company knowledge base" below):
-  for each of CIDB, ISO, bank guarantee, past experience, and company
-  profile, turns "does the tender need this?" into "are we actually ready
-  for it?" - `Ready` if either the tender doesn't need it or we have a
-  matching document on file, `NOT READY` (with a specific gap listed) if
-  it's needed and nothing is on file. Presentation and technical proposal
-  aren't backed by a document category, so a need there becomes a
-  **reminder** to prepare something fresh rather than a gap.
+- **Readiness (the Proposal Readiness Checker)** - cross-references the
+  checklist above against the real documents on file in `knowledge/` (see
+  "Company knowledge base & Proposal Readiness Checker" below): for each of
+  CIDB, ISO, bank guarantee, past experience, and company profile, turns
+  "does the tender need this?" into "are we actually ready for it?" -
+  `Ready` if either the tender doesn't need it or we have a matching
+  document on file, `Missing` (with a specific gap listed) if it's needed
+  and nothing is on file. Also reports a **readiness percentage** - the
+  share of what this specific tender needs that we're ready for.
+  Presentation and technical proposal aren't backed by a document
+  category, so a need there becomes a **reminder** to prepare something
+  fresh rather than a "Missing" gap.
 
 Unlike Phase 7's report (which only shows tenders that already scored a
 confident match), this covers **every** tender needing manual review, even
@@ -444,4 +472,4 @@ This project is being built phase by phase. Current status:
 - [x] Telegram notification assistant (not yet scheduled)
 - [x] Telegram setup wizard (`run_test_telegram.py`) - verify before scheduling
 - [x] Tender Requirements Checklist (Manual Review AI dossier)
-- [x] Company knowledge base + readiness check (knowledge/)
+- [x] Company knowledge base + Proposal Readiness Checker (knowledge/, with readiness %)

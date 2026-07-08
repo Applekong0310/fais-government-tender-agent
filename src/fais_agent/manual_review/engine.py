@@ -156,13 +156,13 @@ def assess_readiness(
     ) or knowledge_base.past_projects.has_documents
     company_profile_ready = (
         not checklist.needs_company_profile
-    ) or knowledge_base.portfolio.has_documents
+    ) or knowledge_base.company_profile.has_documents
 
     gaps = []
     if checklist.needs_cidb and not cidb_ready:
-        gaps.append("CIDB certificate required, but none found in knowledge/certificates/CIDB/.")
+        gaps.append("CIDB certificate required, but none found in knowledge/certificates/cidb/.")
     if checklist.needs_iso and not iso_ready:
-        gaps.append("ISO certification required, but none found in knowledge/certificates/ISO/.")
+        gaps.append("ISO certification required, but none found in knowledge/certificates/iso/.")
     if checklist.needs_bank_guarantee and not bank_guarantee_ready:
         gaps.append(
             "Bank guarantee/financial documents required, but none found in knowledge/financial/."
@@ -173,7 +173,7 @@ def assess_readiness(
         )
     if checklist.needs_company_profile and not company_profile_ready:
         gaps.append(
-            "Company profile document required, but none found in knowledge/portfolio/."
+            "Company profile document required, but none found in knowledge/company_profile/."
         )
 
     reminders = []
@@ -186,6 +186,19 @@ def assess_readiness(
             "Technical proposal required - not tracked in the knowledge base; prepare fresh."
         )
 
+    # Percentage of what THIS tender actually needs (out of the five
+    # document-backed categories) that we're ready for - 100% when nothing
+    # is needed, not when the knowledge base happens to be fully populated.
+    tracked = [
+        (checklist.needs_cidb, cidb_ready),
+        (checklist.needs_iso, iso_ready),
+        (checklist.needs_bank_guarantee, bank_guarantee_ready),
+        (checklist.needs_past_experience, past_experience_ready),
+        (checklist.needs_company_profile, company_profile_ready),
+    ]
+    needed = [ready for is_needed, ready in tracked if is_needed]
+    readiness_percentage = round(100 * sum(needed) / len(needed)) if needed else 100
+
     return TenderReadiness(
         cidb_ready=cidb_ready,
         cidb_evidence=knowledge_base.cidb_certificates.files,
@@ -196,7 +209,8 @@ def assess_readiness(
         past_experience_ready=past_experience_ready,
         past_experience_evidence=knowledge_base.past_projects.files,
         company_profile_ready=company_profile_ready,
-        company_profile_evidence=knowledge_base.portfolio.files,
+        company_profile_evidence=knowledge_base.company_profile.files,
+        readiness_percentage=readiness_percentage,
         overall_ready=not gaps,
         gaps=gaps,
         reminders=reminders,

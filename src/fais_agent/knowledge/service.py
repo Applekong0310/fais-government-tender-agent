@@ -13,20 +13,27 @@ DEFAULT_KNOWLEDGE_DIR = PROJECT_ROOT / "knowledge"
 CATEGORY_SUBPATHS = {
     "past_projects": ("past_projects",),
     "portfolio": ("portfolio",),
-    "iso_certificates": ("certificates", "ISO"),
-    "cidb_certificates": ("certificates", "CIDB"),
+    "company_profile": ("company_profile",),
+    "iso_certificates": ("certificates", "iso"),
+    "cidb_certificates": ("certificates", "cidb"),
     "financial": ("financial",),
     "staff": ("staff",),
     "equipment": ("equipment",),
     "clients": ("clients",),
 }
 
+# Placeholder files that mark a folder's existence in git but aren't real
+# supporting documents - never counted as evidence.
+_NON_DOCUMENT_FILES = {".gitkeep", "README.md"}
+
 
 def _scan_category(name: str, path: Path) -> KnowledgeCategory:
     if not path.exists():
         return KnowledgeCategory(name=name, path=str(path), files=[])
 
-    files = sorted(p.name for p in path.iterdir() if p.is_file() and p.name != ".gitkeep")
+    files = sorted(
+        p.name for p in path.iterdir() if p.is_file() and p.name not in _NON_DOCUMENT_FILES
+    )
     return KnowledgeCategory(name=name, path=str(path), files=files)
 
 

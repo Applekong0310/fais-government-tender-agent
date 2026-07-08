@@ -142,7 +142,7 @@ def _format_readiness(readiness) -> str:
         ("Past Experience", readiness.past_experience_ready),
         ("Company Profile", readiness.company_profile_ready),
     ]
-    return " | ".join(f"{label}: {'Ready' if ready else 'NOT READY'}" for label, ready in items)
+    return " | ".join(f"{label}: {'Ready' if ready else 'Missing'}" for label, ready in items)
 
 
 def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
@@ -165,7 +165,8 @@ def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
         lines.append(f"- **Checklist notes:** {checklist.summary}")
         lines.append(
             f"- **Readiness (knowledge/ documents on file):** "
-            f"{'READY' if readiness.overall_ready else 'NOT READY'} - {_format_readiness(readiness)}"
+            f"{'Ready' if readiness.overall_ready else 'Missing document(s)'} "
+            f"({readiness.readiness_percentage}%) - {_format_readiness(readiness)}"
         )
         if readiness.gaps:
             lines.append(f"- **Gaps:** {' '.join(readiness.gaps)}")

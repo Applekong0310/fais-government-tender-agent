@@ -68,7 +68,8 @@ def _readiness(**overrides):
         company_profile_ready=True,
         company_profile_evidence=["company_profile_2026.pdf"],
         overall_ready=False,
-        gaps=["CIDB certificate required, but none found in knowledge/certificates/CIDB/."],
+        readiness_percentage=80,
+        gaps=["CIDB certificate required, but none found in knowledge/certificates/cidb/."],
         reminders=[],
     )
     defaults.update(overrides)
@@ -153,8 +154,8 @@ def test_manual_review_block_includes_all_required_fields():
     assert "ISO: No" in manual_section
     assert "**Winning Probability:** 40%" in manual_section
     assert "**Checklist notes:** Detected requirement(s): CIDB registration" in manual_section
-    assert "**Readiness (knowledge/ documents on file):** NOT READY" in manual_section
-    assert "CIDB: NOT READY" in manual_section
+    assert "**Readiness (knowledge/ documents on file):** Missing document(s) (80%)" in manual_section
+    assert "CIDB: Missing" in manual_section
     assert "**Gaps:** CIDB certificate required" in manual_section
     assert "**What to manually download:** Go to the ePerolehan notice board" in manual_section
     assert "analyze_uploaded_pdf" in manual_section

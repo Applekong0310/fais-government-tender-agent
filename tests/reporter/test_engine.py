@@ -1,6 +1,10 @@
 from datetime import date
 
-from fais_agent.manual_review.models import ManualReviewDossier, PredictedMofCode
+from fais_agent.manual_review.models import (
+    ManualReviewDossier,
+    PredictedMofCode,
+    RequirementsChecklist,
+)
 from fais_agent.reporter.engine import render_report
 from fais_agent.scorer.models import OpportunityScore
 
@@ -33,6 +37,23 @@ def _score(**overrides):
     return OpportunityScore(**defaults)
 
 
+def _checklist(**overrides):
+    defaults = dict(
+        budget="RM 50,000.00",
+        needs_cidb=True,
+        needs_iso=False,
+        needs_presentation=False,
+        needs_company_profile=True,
+        needs_bank_guarantee=False,
+        needs_past_experience=False,
+        needs_technical_proposal=False,
+        winning_probability=40,
+        summary="Detected requirement(s): CIDB registration, Company profile.",
+    )
+    defaults.update(overrides)
+    return RequirementsChecklist(**defaults)
+
+
 def _manual_review_dossier(**overrides):
     defaults = dict(
         source_id="eperolehan",
@@ -47,6 +68,7 @@ def _manual_review_dossier(**overrides):
         ],
         predicted_capabilities=["Stage setup"],
         download_instructions="Go to the ePerolehan notice board and search for this tender.",
+        checklist=_checklist(),
     )
     defaults.update(overrides)
     return ManualReviewDossier(**defaults)
@@ -104,6 +126,11 @@ def test_manual_review_block_includes_all_required_fields():
     assert "**Predicted MOF code(s):** 221305 (Stage setup) - matched on: stage" in manual_section
     assert "**Predicted required capabilities:** Stage setup" in manual_section
     assert "**Estimated confidence:** 40%" in manual_section
+    assert "**Budget:** RM 50,000.00" in manual_section
+    assert "CIDB: Yes" in manual_section
+    assert "ISO: No" in manual_section
+    assert "**Winning Probability:** 40%" in manual_section
+    assert "**Checklist notes:** Detected requirement(s): CIDB registration" in manual_section
     assert "**What to manually download:** Go to the ePerolehan notice board" in manual_section
     assert "analyze_uploaded_pdf" in manual_section
     assert "eperolehan:abc" in manual_section

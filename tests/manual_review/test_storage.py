@@ -1,5 +1,25 @@
 from fais_agent.manual_review import storage
-from fais_agent.manual_review.models import DocumentAnalysis, ManualReviewDossier, PredictedMofCode
+from fais_agent.manual_review.models import (
+    DocumentAnalysis,
+    ManualReviewDossier,
+    PredictedMofCode,
+    RequirementsChecklist,
+)
+
+
+def _checklist():
+    return RequirementsChecklist(
+        budget=None,
+        needs_cidb=False,
+        needs_iso=False,
+        needs_presentation=False,
+        needs_company_profile=False,
+        needs_bank_guarantee=False,
+        needs_past_experience=False,
+        needs_technical_proposal=False,
+        winning_probability=40,
+        summary="No requirements detected yet.",
+    )
 
 
 def _dossier(tender_ref="eperolehan:1"):
@@ -14,6 +34,7 @@ def _dossier(tender_ref="eperolehan:1"):
         predicted_mof_codes=[PredictedMofCode(code="221305", description="Stage setup", keyword_hits=["stage setup"])],
         predicted_capabilities=["Stage setup"],
         download_instructions="Go to the notice board.",
+        checklist=_checklist(),
     )
 
 
@@ -29,6 +50,7 @@ def _analysis(tender_ref="myprocurement:1"):
         found_capabilities=["Stage setup"],
         refined_match_probability=97,
         summary="Found our own registered MOF code(s)...",
+        checklist=_checklist(),
     )
 
 

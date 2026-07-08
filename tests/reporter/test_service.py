@@ -1,10 +1,13 @@
 from datetime import date
 
+from fais_agent.matcher.engine import match_tender
 from fais_agent.monitor.models import TenderListing
 from fais_agent.monitor.sources import TenderSource
 from fais_agent.profile.models import MofCode
 from fais_agent.reporter import service
 from fais_agent.reporter.engine import HIGH_PRIORITY_MIN_SCORE
+from fais_agent.scorer.config import AgencyPreferences
+from fais_agent.scorer.engine import score_opportunity
 
 
 def _listing(ref, title, mof_code=None):
@@ -66,6 +69,21 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
     assert "IRRELEVANT MEDICAL SUPPLIES TENDER" in manual_review
     assert "https://example.com" in manual_review
     assert "Estimated confidence" in manual_review
+    assert "Requirements checklist" in manual_review
+    assert "Winning Probability" in manual_review
+
+    # "TENDER FOR STAGE SETUP SERVICES" matched (exact MOF code), so its
+    # Winning Probability must reuse the exact same Phase 6 opportunity_score
+    # the scorer would compute for it, not some second, independent estimate.
+    match = match_tender(
+        listings[0],
+        [MofCode(code="221305", description="Stage setup")],
+        {"221305": ["stage setup"]},
+    )
+    expected = score_opportunity(
+        match, [], {"221305": ["stage setup"]}, AgencyPreferences([], []), today=today
+    )
+    assert f"**Winning Probability:** {expected.opportunity_score}%" in manual_review
 
     # side-effect files should also land in the redirected test paths, not the real project
     assert matched_path.exists()

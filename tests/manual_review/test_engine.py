@@ -1,4 +1,4 @@
-from fais_agent.manual_review.engine import analyze_text, build_dossier
+from fais_agent.manual_review.engine import analyze_text, build_dossier, build_requirements_checklist
 from fais_agent.profile.models import Capability, MofCode
 
 OUR_MOF_CODES = [
@@ -162,3 +162,87 @@ def test_analyze_text_empty_text_flags_scanned_document():
     assert analysis.extractable_text_found is False
     assert analysis.refined_match_probability == 0
     assert "scanned image" in analysis.summary
+
+
+def test_build_requirements_checklist_detects_known_requirements():
+    text = (
+        "Bidder must hold a valid CIDB registration and ISO 9001 certification. "
+        "A bank guarantee and company profile are required. Estimated budget RM 120,500.00."
+    )
+    checklist = build_requirements_checklist(text, winning_probability=72)
+
+    assert checklist.needs_cidb is True
+    assert checklist.needs_iso is True
+    assert checklist.needs_bank_guarantee is True
+    assert checklist.needs_company_profile is True
+    assert checklist.needs_presentation is False
+    assert checklist.needs_past_experience is False
+    assert checklist.needs_technical_proposal is False
+    assert checklist.budget == "RM 120,500.00"
+    assert checklist.winning_probability == 72
+    assert "CIDB registration" in checklist.summary
+
+
+def test_build_requirements_checklist_no_hits_reports_nothing_detected():
+    checklist = build_requirements_checklist("SEBUTHARGA MEMBEKAL ALAT TULIS", winning_probability=5)
+
+    assert checklist.needs_cidb is False
+    assert checklist.needs_iso is False
+    assert checklist.needs_presentation is False
+    assert checklist.needs_company_profile is False
+    assert checklist.needs_bank_guarantee is False
+    assert checklist.needs_past_experience is False
+    assert checklist.needs_technical_proposal is False
+    assert checklist.budget is None
+    assert "No CIDB/ISO" in checklist.summary
+
+
+def test_build_dossier_uses_supplied_winning_probability():
+    dossier = build_dossier(
+        source_id="eperolehan",
+        tender_ref="e:1",
+        title="PEROLEHAN PERKHIDMATAN STAGE SETUP",
+        agency="Jabatan Belia dan Sukan",
+        detail_url=None,
+        why_manual_review="x",
+        our_mof_codes=OUR_MOF_CODES,
+        capabilities=CAPABILITIES,
+        keyword_map=KEYWORD_MAP,
+        winning_probability=88,
+    )
+    assert dossier.checklist.winning_probability == 88
+    # predicted_match_probability (title-guess confidence) stays independent
+    # of winning_probability (the real Phase 6 opportunity score)
+    assert dossier.predicted_match_probability != 88
+
+
+def test_build_dossier_without_winning_probability_falls_back_to_title_guess():
+    dossier = build_dossier(
+        source_id="eperolehan",
+        tender_ref="e:2",
+        title="PEROLEHAN PERKHIDMATAN STAGE SETUP",
+        agency="Jabatan Belia dan Sukan",
+        detail_url=None,
+        why_manual_review="x",
+        our_mof_codes=OUR_MOF_CODES,
+        capabilities=CAPABILITIES,
+        keyword_map=KEYWORD_MAP,
+    )
+    assert dossier.checklist.winning_probability == dossier.predicted_match_probability
+
+
+def test_analyze_text_uses_supplied_winning_probability():
+    text = "This tender covers Kod Bidang 221305 for stage setup services."
+    analysis = analyze_text(
+        text,
+        OUR_MOF_CODES,
+        CAPABILITIES,
+        KEYWORD_MAP,
+        tender_ref="myprocurement:1",
+        source_id="myprocurement",
+        title="T",
+        pdf_path="dummy.pdf",
+        winning_probability=63,
+    )
+    assert analysis.checklist.winning_probability == 63
+    assert analysis.refined_match_probability == 97  # unaffected - a separate metric

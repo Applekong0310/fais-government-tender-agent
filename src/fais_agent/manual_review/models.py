@@ -11,6 +11,34 @@ class PredictedMofCode:
 
 
 @dataclass(frozen=True)
+class RequirementsChecklist:
+    """A bid-readiness checklist for one tender: what's likely required to
+    submit, and our estimated chance of winning it. Detected via keyword
+    search against whatever text is available (title/agency pre-PDF, the
+    real document post-PDF) - a "No" here means "not detected yet", not a
+    confirmed absence, so always confirm manually before skipping a step.
+    """
+
+    budget: str | None
+    needs_cidb: bool
+    needs_iso: bool
+    needs_presentation: bool
+    needs_company_profile: bool
+    needs_bank_guarantee: bool
+    needs_past_experience: bool
+    needs_technical_proposal: bool
+    winning_probability: int
+    summary: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(data: dict) -> "RequirementsChecklist":
+        return RequirementsChecklist(**data)
+
+
+@dataclass(frozen=True)
 class ManualReviewDossier:
     """Everything we can tell the user about a manual-review tender BEFORE
     they've downloaded its actual document - built from title/agency text
@@ -27,6 +55,7 @@ class ManualReviewDossier:
     predicted_mof_codes: list[PredictedMofCode]
     predicted_capabilities: list[str]
     download_instructions: str
+    checklist: RequirementsChecklist
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -34,7 +63,12 @@ class ManualReviewDossier:
     @staticmethod
     def from_dict(data: dict) -> "ManualReviewDossier":
         codes = [PredictedMofCode(**c) for c in data.get("predicted_mof_codes", [])]
-        return ManualReviewDossier(**{**data, "predicted_mof_codes": codes})
+        checklist = data.get("checklist")
+        if isinstance(checklist, dict):
+            checklist = RequirementsChecklist(**checklist)
+        return ManualReviewDossier(
+            **{**data, "predicted_mof_codes": codes, "checklist": checklist}
+        )
 
 
 @dataclass(frozen=True)
@@ -54,6 +88,7 @@ class DocumentAnalysis:
     found_capabilities: list[str]
     refined_match_probability: int
     summary: str
+    checklist: RequirementsChecklist
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -61,4 +96,7 @@ class DocumentAnalysis:
     @staticmethod
     def from_dict(data: dict) -> "DocumentAnalysis":
         codes = [PredictedMofCode(**c) for c in data.get("found_mof_codes", [])]
-        return DocumentAnalysis(**{**data, "found_mof_codes": codes})
+        checklist = data.get("checklist")
+        if isinstance(checklist, dict):
+            checklist = RequirementsChecklist(**checklist)
+        return DocumentAnalysis(**{**data, "found_mof_codes": codes, "checklist": checklist})

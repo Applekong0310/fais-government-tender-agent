@@ -121,23 +121,41 @@ def _format_predicted_capabilities(dossier: ManualReviewDossier) -> str:
     return ", ".join(dossier.predicted_capabilities)
 
 
+def _format_checklist_yes_no(checklist) -> str:
+    items = [
+        ("CIDB", checklist.needs_cidb),
+        ("ISO", checklist.needs_iso),
+        ("Presentation", checklist.needs_presentation),
+        ("Company Profile", checklist.needs_company_profile),
+        ("Bank Guarantee", checklist.needs_bank_guarantee),
+        ("Past Experience", checklist.needs_past_experience),
+        ("Technical Proposal", checklist.needs_technical_proposal),
+    ]
+    return " | ".join(f"{label}: {'Yes' if needed else 'No'}" for label, needed in items)
+
+
 def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
     if not dossiers:
         return "_No tenders require manual review right now._\n"
 
     blocks = []
     for i, dossier in enumerate(dossiers, start=1):
+        checklist = dossier.checklist
         lines = [f"### {i}. {dossier.title}", ""]
         lines.append(f"- **Government Agency:** {dossier.agency}")
         lines.append(f"- **Why it is still worth reviewing:** {dossier.why_manual_review}")
         lines.append(f"- **Predicted MOF code(s):** {_format_predicted_codes(dossier)}")
         lines.append(f"- **Predicted required capabilities:** {_format_predicted_capabilities(dossier)}")
         lines.append(f"- **Estimated confidence:** {dossier.predicted_match_probability}%")
+        lines.append(f"- **Budget:** {checklist.budget or 'Not stated - check the real document.'}")
+        lines.append(f"- **Requirements checklist:** {_format_checklist_yes_no(checklist)}")
+        lines.append(f"- **Winning Probability:** {checklist.winning_probability}%")
+        lines.append(f"- **Checklist notes:** {checklist.summary}")
         lines.append(f"- **What to manually download:** {dossier.download_instructions}")
         lines.append(
             "- **After you upload the PDF:** run "
             f"`analyze_uploaded_pdf(path, tender_ref=\"{dossier.tender_ref}\")` to automatically "
-            "re-read the real document text and refine this estimate."
+            "re-read the real document text and refine this checklist."
         )
         if dossier.detail_url:
             lines.append(f"- **Link:** {dossier.detail_url}")

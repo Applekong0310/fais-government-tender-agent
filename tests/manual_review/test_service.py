@@ -1,8 +1,25 @@
 from fais_agent.manual_review import service, storage
-from fais_agent.manual_review.models import ManualReviewDossier
+from fais_agent.manual_review.models import ManualReviewDossier, RequirementsChecklist
 from fais_agent.monitor.models import TenderListing
 from fais_agent.monitor.sources import TenderSource
 from fais_agent.profile.models import Capability, MofCode
+
+
+def _checklist(**overrides):
+    defaults = dict(
+        budget=None,
+        needs_cidb=False,
+        needs_iso=False,
+        needs_presentation=False,
+        needs_company_profile=False,
+        needs_bank_guarantee=False,
+        needs_past_experience=False,
+        needs_technical_proposal=False,
+        winning_probability=40,
+        summary="No requirements detected yet.",
+    )
+    defaults.update(overrides)
+    return RequirementsChecklist(**defaults)
 
 
 def _listing(ref, title, mof_code=None):
@@ -43,6 +60,10 @@ def test_generate_manual_review_dossiers_covers_weak_and_zero_matches(tmp_path, 
     assert dossiers[0].tender_ref == "a"  # sorted best-probability first
     assert dossiers[0].predicted_match_probability > dossiers[1].predicted_match_probability
 
+    # Winning Probability reuses Phase 6's real opportunity_score (keyword
+    # match + capability fit, etc.), not the title-guess predicted_match_probability
+    assert dossiers[0].checklist.winning_probability > dossiers[1].checklist.winning_probability
+
     saved = storage.load_dossiers(output_path)
     assert saved == dossiers
 
@@ -62,6 +83,7 @@ def test_analyze_uploaded_pdf_attaches_dossier_context(tmp_path, monkeypatch):
                 predicted_mof_codes=[],
                 predicted_capabilities=[],
                 download_instructions="Go to the notice board.",
+                checklist=_checklist(winning_probability=72),
             )
         ],
         dossiers_path,
@@ -85,6 +107,9 @@ def test_analyze_uploaded_pdf_attaches_dossier_context(tmp_path, monkeypatch):
     assert analysis.title == "TENDER FOR STAGE SETUP SERVICES"
     assert analysis.source_id == "eperolehan"
     assert analysis.refined_match_probability == 97
+    # winning_probability is carried over from the dossier's real
+    # opportunity_score, not recomputed from refined_match_probability
+    assert analysis.checklist.winning_probability == 72
     assert (analyses_dir / "eperolehan_abc.json").exists()
 
 
@@ -103,3 +128,5 @@ def test_analyze_uploaded_pdf_without_matching_dossier_still_works(tmp_path, mon
 
     assert analysis.title is None
     assert analysis.refined_match_probability == 5
+    # no dossier context to inherit from - falls back to refined_match_probability
+    assert analysis.checklist.winning_probability == 5

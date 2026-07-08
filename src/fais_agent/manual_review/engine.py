@@ -16,10 +16,18 @@ Two related but distinct jobs:
 
 Both re-use the same keyword/capability matching approach as Phases 5 and 6,
 just framed as a probability/estimate rather than a pass/fail match.
+
+A third piece, build_requirements_checklist(), layers a bid-readiness
+checklist (CIDB/ISO/presentation/company profile/bank guarantee/past
+experience/technical proposal, plus an estimated budget) on top of either
+job - "Need X?" is a keyword detection against whatever text is available,
+so a "No" means "not detected yet", not a confirmed absence.
 """
 
+import re
+
 from ..profile.models import Capability, MofCode
-from .models import DocumentAnalysis, ManualReviewDossier, PredictedMofCode
+from .models import DocumentAnalysis, ManualReviewDossier, PredictedMofCode, RequirementsChecklist
 
 TITLE_PROBABILITY_FLOOR = 5  # a title alone rarely rules something out completely
 TITLE_PROBABILITY_BASE = 15
@@ -31,6 +39,30 @@ DOCUMENT_PROBABILITY_BASE = 25
 DOCUMENT_PROBABILITY_PER_HIT = 12
 DOCUMENT_PROBABILITY_MAX = 95
 DOCUMENT_PROBABILITY_EXACT_CODE_FOUND = 97
+
+# Generic Malaysian government tender requirement terms - not MOF-code-
+# specific, so kept here rather than in a per-code YAML file like
+# tender_keywords.yaml. Titles almost never mention these (they're short
+# one-liners); real tender documents usually do.
+REQUIREMENT_KEYWORDS: dict[str, list[str]] = {
+    "needs_cidb": ["cidb"],
+    "needs_iso": ["iso 9001", "iso9001", "iso 14001", "mssms"],
+    "needs_presentation": ["presentation", "pembentangan", "taklimat teknikal"],
+    "needs_company_profile": ["company profile", "profil syarikat"],
+    "needs_bank_guarantee": ["bank guarantee", "jaminan bank", "performance bond"],
+    "needs_past_experience": ["past experience", "pengalaman lepas", "track record", "pengalaman kerja"],
+    "needs_technical_proposal": ["technical proposal", "cadangan teknikal", "technical submission"],
+}
+REQUIREMENT_LABELS: dict[str, str] = {
+    "needs_cidb": "CIDB registration",
+    "needs_iso": "ISO certification",
+    "needs_presentation": "Presentation",
+    "needs_company_profile": "Company profile",
+    "needs_bank_guarantee": "Bank guarantee",
+    "needs_past_experience": "Past experience",
+    "needs_technical_proposal": "Technical proposal",
+}
+BUDGET_PATTERN = re.compile(r"RM\s?[\d][\d,]*(?:\.\d{1,2})?", re.IGNORECASE)
 
 
 def _predict_mof_codes(
@@ -59,6 +91,40 @@ def _predict_capabilities(haystack: str, capabilities: list[Capability]) -> list
 
 def _total_keyword_hits(predictions: list[PredictedMofCode]) -> int:
     return sum(len(p.keyword_hits) for p in predictions)
+
+
+def _extract_budget(text: str) -> str | None:
+    match = BUDGET_PATTERN.search(text)
+    return match.group(0) if match else None
+
+
+def build_requirements_checklist(haystack: str, winning_probability: int) -> RequirementsChecklist:
+    """Detects bid-readiness requirements via keyword search against
+    whatever text is available. winning_probability is supplied by the
+    caller (Phase 6's opportunity_score when a full tender listing/scorer
+    context is available; a fallback estimate otherwise) - this function
+    stays a pure text-in/checklist-out helper so it's usable from both the
+    pre-PDF dossier and the post-PDF document analysis.
+    """
+    lower = haystack.lower()
+    flags = {field: any(kw in lower for kw in keywords) for field, keywords in REQUIREMENT_KEYWORDS.items()}
+    budget = _extract_budget(haystack)
+
+    required_labels = [REQUIREMENT_LABELS[field] for field, present in flags.items() if present]
+    summary = (
+        f"Detected requirement(s): {', '.join(required_labels)}. Confirm against the real "
+        "document before relying on this."
+        if required_labels
+        else "No CIDB/ISO/presentation/company profile/bank guarantee/past experience/"
+        "technical proposal requirement detected yet - confirm manually against the real document."
+    )
+
+    return RequirementsChecklist(
+        budget=budget,
+        winning_probability=winning_probability,
+        summary=summary,
+        **flags,
+    )
 
 
 def _download_instructions(
@@ -96,7 +162,15 @@ def build_dossier(
     our_mof_codes: list[MofCode],
     capabilities: list[Capability],
     keyword_map: dict[str, list[str]],
+    winning_probability: int | None = None,
 ) -> ManualReviewDossier:
+    """winning_probability should be Phase 6's real opportunity_score for
+    this tender when the caller has a full TenderListing (and so can run it
+    through the matcher/scorer) - see reporter/service.py and
+    manual_review/service.py. Falls back to this function's own
+    title-based match probability when the caller doesn't have that
+    context (e.g. calling build_dossier() directly/in tests).
+    """
     our_codes_by_code = {code.code: code for code in our_mof_codes}
     haystack = f"{title} {agency}".lower()
 
@@ -121,6 +195,9 @@ def build_dossier(
         predicted_mof_codes=predicted_codes,
         predicted_capabilities=predicted_capabilities,
         download_instructions=_download_instructions(source_id, title, agency, detail_url),
+        checklist=build_requirements_checklist(
+            haystack, probability if winning_probability is None else winning_probability
+        ),
     )
 
 
@@ -133,7 +210,15 @@ def analyze_text(
     source_id: str | None,
     title: str | None,
     pdf_path: str,
+    winning_probability: int | None = None,
 ) -> DocumentAnalysis:
+    """winning_probability should be the tender's Phase 6 opportunity_score
+    carried over from its ManualReviewDossier (looked up by tender_ref) when
+    the caller has one - the document doesn't change the tender's category/
+    closing date/agency, only our confidence in the MOF match. Falls back to
+    this function's own refined_match_probability when no dossier context
+    is available.
+    """
     our_codes_by_code = {code.code: code for code in our_mof_codes}
     haystack = text.lower()
 
@@ -151,6 +236,9 @@ def analyze_text(
             summary=(
                 "No readable text could be extracted from this PDF - it may be a "
                 "scanned image rather than real text. Please read it manually."
+            ),
+            checklist=build_requirements_checklist(
+                "", 0 if winning_probability is None else winning_probability
             ),
         )
 
@@ -211,4 +299,7 @@ def analyze_text(
         found_capabilities=found_capabilities,
         refined_match_probability=probability,
         summary=summary,
+        checklist=build_requirements_checklist(
+            text, probability if winning_probability is None else winning_probability
+        ),
     )

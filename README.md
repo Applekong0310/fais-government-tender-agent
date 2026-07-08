@@ -252,6 +252,16 @@ dossier includes:
 - **Predicted capabilities** of ours the tender's wording suggests.
 - **Exact download instructions** - tailored per source, telling you exactly
   where to go and what to click.
+- **Requirements checklist** - keyword-detected against title/agency text
+  (refined against the real document once uploaded): estimated **Budget**
+  (an "RM ..." amount, if one appears in the text), and Yes/No flags for
+  **CIDB registration, ISO certification, Presentation, Company profile,
+  Bank guarantee, Past experience,** and **Technical proposal**. A "No"
+  means "not detected yet" in the text searched so far, not a confirmed
+  absence - titles rarely mention these, so expect mostly "No" until a real
+  document is analyzed. Also includes **Winning Probability** - reuses
+  Phase 6's own `opportunity_score` (MOF match, capability fit, category
+  fit, closing-date urgency, etc.) rather than a second, separate estimate.
 
 Unlike Phase 7's report (which only shows tenders that already scored a
 confident match), this covers **every** tender needing manual review, even

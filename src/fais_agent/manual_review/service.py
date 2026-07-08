@@ -7,9 +7,12 @@ from pathlib import Path
 from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
+from ..matcher.engine import match_tender
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
+from ..scorer.config import load_agency_preferences
+from ..scorer.engine import score_opportunity
 from . import storage
 from .engine import analyze_text, build_dossier
 from .models import DocumentAnalysis, ManualReviewDossier
@@ -33,6 +36,7 @@ def generate_manual_review_dossiers(
     our_mof_codes = load_mof_codes()
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
+    agency_preferences = load_agency_preferences()
 
     dossiers = []
     for listing in listings:
@@ -44,6 +48,12 @@ def generate_manual_review_dossiers(
         if record.document_download_status != STATUS_MANUAL_REVIEW_NEEDED:
             continue
 
+        # Winning Probability reuses Phase 6's own opportunity_score (MOF
+        # match + capability fit + category fit + closing-date urgency,
+        # etc.) rather than a second, separate estimate.
+        match = match_tender(listing, our_mof_codes, keyword_map)
+        opportunity = score_opportunity(match, capabilities, keyword_map, agency_preferences)
+
         dossier = build_dossier(
             source_id=listing.source_id,
             tender_ref=listing.tender_ref,
@@ -54,6 +64,7 @@ def generate_manual_review_dossiers(
             our_mof_codes=our_mof_codes,
             capabilities=capabilities,
             keyword_map=keyword_map,
+            winning_probability=opportunity.opportunity_score,
         )
         dossiers.append(dossier)
 
@@ -79,6 +90,7 @@ def analyze_uploaded_pdf(
 
     title = None
     source_id = None
+    winning_probability = None
     if tender_ref:
         dossier = next(
             (d for d in storage.load_dossiers(dossiers_path) if d.tender_ref == tender_ref), None
@@ -86,6 +98,11 @@ def analyze_uploaded_pdf(
         if dossier is not None:
             title = dossier.title
             source_id = dossier.source_id
+            # The document doesn't change the tender's category/closing
+            # date/agency signal, only our confidence in the MOF match
+            # (which refined_match_probability already captures separately)
+            # - so carry the dossier's real opportunity_score forward.
+            winning_probability = dossier.checklist.winning_probability
 
     our_mof_codes = load_mof_codes()
     capabilities = load_capabilities()
@@ -100,6 +117,7 @@ def analyze_uploaded_pdf(
         source_id=source_id,
         title=title,
         pdf_path=str(pdf_path),
+        winning_probability=winning_probability,
     )
 
     storage.save_analysis(analysis, analyses_dir)

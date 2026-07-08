@@ -12,12 +12,15 @@ from ..manual_review.engine import build_dossier
 from ..manual_review.models import ManualReviewDossier
 from ..matcher import storage as matcher_storage
 from ..matcher.engine import match_tenders
+from ..matcher.models import TenderMatch
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..notifier.config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH
 from ..notifier.service import send_daily_report_notification
 from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
 from ..scorer import storage as scorer_storage
+from ..scorer.config import load_agency_preferences
+from ..scorer.engine import score_opportunity
 from ..scorer.service import score_matches
 from .engine import HIGH_PRIORITY_MIN_SCORE, render_report
 
@@ -27,12 +30,14 @@ DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
 
 def _collect_manual_review_dossiers(
     listings,
+    matches_by_ref: dict[str, TenderMatch],
     sources_by_id,
     raw_data_dir: Path,
     metadata_dir: Path,
     our_mof_codes,
     capabilities,
     keyword_map,
+    agency_preferences,
 ) -> list[ManualReviewDossier]:
     """Builds a Manual Review AI dossier for every listing that needs manual
     document review - not just ones that already scored a confident match,
@@ -47,6 +52,12 @@ def _collect_manual_review_dossiers(
         record = process_listing(listing, source, raw_data_dir, metadata_dir)
         if record.document_download_status != STATUS_MANUAL_REVIEW_NEEDED:
             continue
+
+        # Winning Probability reuses Phase 6's own opportunity_score rather
+        # than a second, separate estimate.
+        match = matches_by_ref[listing.tender_ref]
+        opportunity = score_opportunity(match, capabilities, keyword_map, agency_preferences)
+
         dossiers.append(
             build_dossier(
                 source_id=listing.source_id,
@@ -58,6 +69,7 @@ def _collect_manual_review_dossiers(
                 our_mof_codes=our_mof_codes,
                 capabilities=capabilities,
                 keyword_map=keyword_map,
+                winning_probability=opportunity.opportunity_score,
             )
         )
     dossiers.sort(key=lambda dossier: dossier.predicted_match_probability, reverse=True)
@@ -85,7 +97,9 @@ def generate_daily_report(
     our_mof_codes = load_mof_codes()
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
+    agency_preferences = load_agency_preferences()
     matches = match_tenders(listings, our_mof_codes, keyword_map)
+    matches_by_ref = {match.tender_ref: match for match in matches}
     matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
 
     scores = score_matches(matches)
@@ -93,8 +107,8 @@ def generate_daily_report(
     scorer_storage.save_scores(scores, scored_opportunities_path)
 
     manual_review_dossiers = _collect_manual_review_dossiers(
-        listings, sources_by_id, raw_data_dir, download_metadata_dir,
-        our_mof_codes, capabilities, keyword_map,
+        listings, matches_by_ref, sources_by_id, raw_data_dir, download_metadata_dir,
+        our_mof_codes, capabilities, keyword_map, agency_preferences,
     )
 
     report_text = render_report(

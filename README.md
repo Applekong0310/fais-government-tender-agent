@@ -408,11 +408,16 @@ AI Match:
 Status:
 ⚠ Manual Download Required
 
-Please download:
-✅ RFQ
-✅ BQ / BOQ
-✅ Specification
-✅ Terms & Conditions
+Public Documents:
+✓ Notice
+✗ RFQ (Login Required)
+✗ BOQ (Login Required)
+
+AI Recommendation:
+Please log in and download:
+1. RFQ
+2. BOQ
+3. Specification
 
 After downloading, place the files into:
 uploads/Tourism Malaysia/
@@ -425,6 +430,12 @@ AI will automatically:
 ✔ Generate proposal checklist
 ✔ Estimate winning probability
 ```
+
+The **Public Documents** checklist reflects real, already-established facts
+about both portals (from Phase 4's investigation), not a per-tender guess:
+the tender's own listing/notice is always public (that's how we found it in
+the first place), while neither ePerolehan nor MyProcurement expose the
+original RFQ/BOQ/specification documents without a supplier login.
 
 A tender only gets alerted once - once its documents have actually been
 analyzed (via `uploads/` below or `analyze_uploaded_pdf()`), it's considered

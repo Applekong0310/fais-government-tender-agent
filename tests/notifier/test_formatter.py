@@ -9,6 +9,7 @@ from fais_agent.manual_review.models import (
 )
 from fais_agent.notifier.formatter import (
     TOP_MANUAL_REVIEW_LIMIT,
+    build_manual_review_alert_message,
     build_summary_message,
     build_test_message,
 )
@@ -282,6 +283,53 @@ def test_manual_review_section_no_overflow_message_when_five_or_fewer():
     )
 
     assert "more Manual Review tenders" not in message
+
+
+def test_manual_review_alert_message_matches_required_format():
+    dossier = _dossier(
+        "eperolehan:1",
+        title="International Roadshow 2026",
+        agency="Tourism Malaysia",
+        winning_probability=93,
+    )
+
+    message = build_manual_review_alert_message(dossier)
+
+    assert "\U0001f3af FAIS Tender Intelligence" in message
+    assert "Agency:\nTourism Malaysia" in message
+    assert "Website:\nePerolehan" in message
+    assert "Tender:\nInternational Roadshow 2026" in message
+    assert "AI Match:\n93%" in message
+    assert "Status:\n⚠ Manual Download Required" in message
+    assert "Public Documents:\n✓ Notice\n✗ RFQ (Login Required)\n✗ BOQ (Login Required)" in message
+    assert "AI Recommendation:\nPlease log in and download:\n1. RFQ\n2. BOQ\n3. Specification" in message
+    assert "After downloading, place the files into:\nuploads/Tourism Malaysia/" in message
+    assert "AI will automatically:" in message
+    assert "✔ Estimate winning probability" in message
+
+    # old flat "Please download: ✅ RFQ ..." checklist is gone, replaced by
+    # the Public Documents / AI Recommendation split
+    assert "Please download:\n✅" not in message
+
+
+def test_manual_review_alert_message_sanitizes_agency_for_folder_name():
+    dossier = _dossier(
+        "eperolehan:1", title="T", agency="JKN Pulau Pinang / Hospital: Test?"
+    )
+
+    message = build_manual_review_alert_message(dossier)
+
+    assert "uploads/JKN Pulau Pinang Hospital Test/" in message
+
+
+def test_manual_review_alert_message_uses_myprocurement_display_name():
+    dossier = _dossier(
+        "myprocurement:1", title="T", agency="Agency X", source_id="myprocurement"
+    )
+
+    message = build_manual_review_alert_message(dossier)
+
+    assert "Website:\nMyProcurement" in message
 
 
 def test_build_test_message_matches_required_format():

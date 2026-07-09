@@ -29,15 +29,24 @@ SOURCE_DISPLAY_NAMES = {
     "myprocurement": "MyProcurement",
 }
 
-# The standard document set almost every Malaysian government tender bundle
-# includes - generic advice on what to go download, independent of the
-# tender-specific RequirementsChecklist (CIDB/ISO/etc.) built once those
-# documents are actually read.
-STANDARD_DOCUMENTS_TO_DOWNLOAD = [
+# What's actually known to be publicly viewable without a supplier login,
+# vs what Phase 4's investigation established neither ePerolehan nor
+# MyProcurement ever exposes without one - real, structural facts about
+# both portals (see downloader/service.py's _process_eperolehan /
+# _process_myprocurement), not a per-tender guess. "Notice" is always
+# public since a dossier only exists once we've already scraped its
+# listing (title/agency/dates) from a public page.
+PUBLIC_DOCUMENTS_CHECKLIST = [
+    "✓ Notice",
+    "✗ RFQ (Login Required)",
+    "✗ BOQ (Login Required)",
+]
+
+# What the alert tells the user to go log in and fetch manually.
+MANUAL_REVIEW_RECOMMENDED_DOCUMENTS = [
     "RFQ",
-    "BQ / BOQ",
+    "BOQ",
     "Specification",
-    "Terms & Conditions",
 ]
 
 
@@ -144,9 +153,11 @@ def build_summary_message(
 def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:
     """A single immediate alert for one high-scoring Manual Review tender -
     separate from the daily digest's Top-5 summary, so a strong opportunity
-    doesn't wait for tomorrow's digest to get the user's attention. Tells
-    them exactly what to download and where to put it so the uploads/
-    auto-ingestion pipeline (manual_review/uploads.py) can pick it up.
+    doesn't wait for tomorrow's digest to get the user's attention. Shows
+    what's actually publicly viewable vs what needs a supplier login, then
+    tells them exactly what to go download and where to put it so the
+    uploads/ auto-ingestion pipeline (manual_review/uploads.py) can pick it
+    up automatically.
     """
     source_name = SOURCE_DISPLAY_NAMES.get(dossier.source_id, dossier.source_id)
     folder_name = sanitize_agency_folder_name(dossier.agency)
@@ -169,9 +180,17 @@ def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:
         "Status:",
         "⚠ Manual Download Required",
         "",
-        "Please download:",
+        "Public Documents:",
     ]
-    lines.extend(f"✅ {doc}" for doc in STANDARD_DOCUMENTS_TO_DOWNLOAD)
+    lines.extend(PUBLIC_DOCUMENTS_CHECKLIST)
+    lines += [
+        "",
+        "AI Recommendation:",
+        "Please log in and download:",
+    ]
+    lines.extend(
+        f"{i}. {doc}" for i, doc in enumerate(MANUAL_REVIEW_RECOMMENDED_DOCUMENTS, start=1)
+    )
     lines += [
         "",
         "After downloading, place the files into:",

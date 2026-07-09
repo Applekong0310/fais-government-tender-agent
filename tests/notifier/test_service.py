@@ -74,9 +74,14 @@ def _call(tmp_path, config_path, env_path):
         report_date=TODAY,
         total_scanned=10,
         matched_count=2,
+        exact_match_count=1,
+        ai_estimated_match_count=1,
+        ignored_count=7,
         high_priority_count=1,
         manual_review_dossiers=[_dossier("a"), _dossier("b"), _dossier("c")],
         top_scores=[],
+        top_readiness=[],
+        recent_awards=[],
         report_path=Path("reports/2026-07-09-executive-report.md"),
         config_path=config_path,
         env_path=env_path,
@@ -128,7 +133,7 @@ def test_enabled_and_configured_sends_message(tmp_path, monkeypatch):
     assert result.sent is True
     assert captured["bot_token"] == "abc"
     assert captured["chat_id"] == "123"
-    assert "Tenders scanned: 10" in captured["text"]
+    assert "Total tenders scanned: 10" in captured["text"]
 
 
 def test_telegram_failure_is_caught_and_does_not_raise(tmp_path, monkeypatch):
@@ -250,3 +255,55 @@ def test_send_manual_review_alerts_skips_tenders_with_existing_analysis(tmp_path
     assert len(sent) == 1
     assert "Still Needed" in sent[0]
     assert "Already Handled" not in sent[0]
+
+
+def test_split_message_returns_single_chunk_when_under_limit():
+    text = "short message"
+    assert service._split_message(text) == [text]
+
+
+def test_split_message_splits_at_paragraph_boundaries_when_over_limit():
+    paragraphs = [f"paragraph {i} {'x' * 90}" for i in range(60)]
+    text = "\n\n".join(paragraphs)  # ~6000 chars, over the limit
+
+    chunks = service._split_message(text, max_length=1000)
+
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert len(chunk) <= 1000
+    # every paragraph must survive intact and in order across the chunks
+    for paragraph in paragraphs:
+        assert paragraph in "\n\n".join(chunks)
+    assert paragraphs[0] in chunks[0]
+    assert paragraphs[-1] in chunks[-1]
+
+
+def test_split_message_hard_wraps_a_single_paragraph_longer_than_limit():
+    huge_paragraph = "y" * 5000
+    chunks = service._split_message(huge_paragraph, max_length=1000)
+
+    assert len(chunks) == 5
+    assert all(len(c) <= 1000 for c in chunks)
+    assert "".join(chunks) == huge_paragraph
+
+
+def test_send_text_splits_long_message_into_multiple_telegram_sends(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    long_text = "\n\n".join(f"Section {i}: {'x' * 500}" for i in range(15))
+    assert len(long_text) > service.TELEGRAM_HARD_MAX_MESSAGE_LENGTH
+
+    sent_texts = []
+    monkeypatch.setattr(service, "send_telegram_message", lambda bt, cid, text: sent_texts.append(text))
+    monkeypatch.setattr(service.time, "sleep", lambda _: None)
+
+    result = service._send_text(long_text, config_path, env_path)
+
+    assert result.sent is True
+    assert "parts" in result.reason
+    assert len(sent_texts) > 1
+    for i, part in enumerate(sent_texts, start=1):
+        assert len(part) <= service.TELEGRAM_HARD_MAX_MESSAGE_LENGTH
+        assert f"(Part {i}/{len(sent_texts)})" in part

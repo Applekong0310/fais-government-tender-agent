@@ -1,6 +1,7 @@
 from datetime import date
 from pathlib import Path
 
+from fais_agent.awards.models import AwardResult
 from fais_agent.manual_review.models import (
     ManualReviewDossier,
     PredictedMofCode,
@@ -8,6 +9,7 @@ from fais_agent.manual_review.models import (
     TenderReadiness,
 )
 from fais_agent.notifier.formatter import (
+    HIGH_PRIORITY_MIN_SCORE,
     TOP_MANUAL_REVIEW_LIMIT,
     build_manual_review_alert_message,
     build_summary_message,
@@ -44,8 +46,8 @@ def _score(**overrides):
     return OpportunityScore(**defaults)
 
 
-def _readiness():
-    return TenderReadiness(
+def _readiness(**overrides):
+    defaults = dict(
         cidb_ready=True,
         cidb_evidence=[],
         iso_ready=True,
@@ -61,6 +63,8 @@ def _readiness():
         gaps=[],
         reminders=[],
     )
+    defaults.update(overrides)
+    return TenderReadiness(**defaults)
 
 
 def _dossier(tender_ref="eperolehan:1", winning_probability=40, **overrides):
@@ -98,79 +102,99 @@ def _dossier(tender_ref="eperolehan:1", winning_probability=40, **overrides):
     return ManualReviewDossier(**defaults)
 
 
-def test_message_includes_all_required_fields():
-    report_path = Path("reports") / "2026-07-09-executive-report.md"
-    message = build_summary_message(
+def _award(**overrides):
+    defaults = dict(
+        agency="Tourism Malaysia",
+        tender_title="International Roadshow 2026",
+        winner_company="Example Sdn Bhd",
+        award_amount="RM 250,000.00",
+        award_date="01/07/2026",
+        source_url="https://myprocurement.treasury.gov.my/keputusan/tender/123",
+        linked_tender_ref=None,
+    )
+    defaults.update(overrides)
+    return AwardResult(**defaults)
+
+
+def _build_message(**overrides):
+    defaults = dict(
         report_date=TODAY,
+        total_scanned=10,
+        matched_count=0,
+        exact_match_count=0,
+        ai_estimated_match_count=0,
+        ignored_count=0,
+        high_priority_count=0,
+        manual_review_dossiers=[],
+        top_scores=[],
+        top_readiness=[],
+        recent_awards=[],
+        report_path=Path("reports/2026-07-09-executive-report.md"),
+    )
+    defaults.update(overrides)
+    return build_summary_message(**defaults)
+
+
+def test_message_includes_date_and_summary_counts():
+    message = _build_message(
         total_scanned=80,
         matched_count=5,
+        exact_match_count=3,
+        ai_estimated_match_count=2,
+        ignored_count=75,
         high_priority_count=2,
         manual_review_dossiers=[_dossier(f"a:{i}") for i in range(20)],
-        top_scores=[_score()],
-        report_path=report_path,
+        report_path=Path("reports") / "2026-07-09-executive-report.md",
     )
 
-    assert "09 July 2026" in message
-    assert "Tenders scanned: 80" in message
-    assert "Matched tenders: 5" in message
-    assert "High priority opportunities: 2" in message
-    assert "Manual Review Summary: 20 tender(s) need manual review today." in message
-    assert "Sample Tender" in message
-    assert "Sample Agency" in message
-    assert "90/100" in message
-    assert str(report_path) in message
+    assert "📅 Date\n09 July 2026" in message
+    assert "📊 Summary" in message
+    assert "- Total tenders scanned: 80" in message
+    assert "- Total exact MOF matches: 3" in message
+    assert "- Total AI estimated matches: 2" in message
+    assert "- Total manual review: 20" in message
+    assert "- Total ignored: 75" in message
+    assert "reports\\2026-07-09-executive-report.md" in message or "reports/2026-07-09-executive-report.md" in message
 
 
-def test_message_limits_to_top_three_opportunities():
+def test_top_opportunities_section_shows_all_required_fields():
+    score = _score(title="Sample Tender", agency="Sample Agency", source_id="myprocurement")
+
+    message = _build_message(top_scores=[score])
+
+    assert "⭐ Top 5 Opportunities" in message
+    assert "1. Sample Tender" in message
+    assert "Agency: Sample Agency" in message
+    assert "Source: MyProcurement" in message
+    assert "Closing Date: 15/07/2026" in message
+    assert "Opportunity Score: 90/100 (★★★★★)" in message
+    assert "Matching MOF: 221305 (Stage setup)" in message
+    assert "AI Recommendation: Strongly recommended." in message
+
+
+def test_top_opportunities_section_limits_to_five():
     scores = [
         _score(tender_ref=f"myprocurement:{i}", title=f"Tender {i}", opportunity_score=100 - i)
-        for i in range(5)
+        for i in range(7)
     ]
 
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=5,
-        high_priority_count=5,
-        manual_review_dossiers=[],
-        top_scores=scores,
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
+    message = _build_message(top_scores=scores)
 
-    assert "Tender 0" in message
-    assert "Tender 1" in message
-    assert "Tender 2" in message
-    assert "Tender 3" not in message
-    assert "Tender 4" not in message
+    for i in range(5):
+        assert f"Tender {i}" in message
+    for i in range(5, 7):
+        assert f"Tender {i}" not in message
 
 
-def test_message_handles_no_opportunities():
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=[],
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
-
-    assert "Top opportunities: none today." in message
+def test_top_opportunities_section_handles_no_opportunities():
+    message = _build_message()
+    assert "No matched opportunities today." in message
 
 
-def test_message_handles_no_manual_review_tenders():
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=[],
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
-
-    assert "Manual Review Summary: 0 tender(s) need manual review today." in message
-    assert "Top" not in message.split("Manual Review Summary")[1].split("Full report")[0]
+def test_top_opportunities_section_handles_keyword_only_match():
+    score = _score(matched_mof_codes=[], matched_mof_code=None, matched_mof_description=None)
+    message = _build_message(top_scores=[score])
+    assert "Matching MOF: N/A (keyword relevance only)" in message
 
 
 def test_manual_review_section_shows_all_required_fields_per_tender():
@@ -178,28 +202,42 @@ def test_manual_review_section_shows_all_required_fields_per_tender():
         "eperolehan:1",
         title="TENDER FOR STAGE SETUP SERVICES",
         agency="Jabatan Belia dan Sukan",
+        source_id="eperolehan",
         winning_probability=72,
         closing_date="20/07/2026",
         recommended_action="Recommended - review the tender details and prepare a bid.",
+        checklist=RequirementsChecklist(
+            budget=None,
+            needs_cidb=True,
+            needs_iso=False,
+            needs_presentation=False,
+            needs_company_profile=False,
+            needs_bank_guarantee=True,
+            needs_past_experience=False,
+            needs_technical_proposal=False,
+            winning_probability=72,
+            summary="Detected requirement(s): CIDB registration, Bank guarantee.",
+        ),
     )
 
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=[dossier],
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
+    message = _build_message(manual_review_dossiers=[dossier])
 
+    assert "⭐ Top 5 Manual Review" in message
     assert "TENDER FOR STAGE SETUP SERVICES" in message
     assert "Agency: Jabatan Belia dan Sukan" in message
-    assert "AI Estimated Match: 72%" in message
-    assert "Estimated MOF Code(s): 221305 (Stage setup)" in message
+    assert "Source: ePerolehan" in message
+    assert "Estimated Match: 72%" in message
+    assert "Estimated MOF: 221305 (Stage setup)" in message
     assert "Estimated Capabilities: Stage setup" in message
     assert "Closing Date: 20/07/2026" in message
+    assert "Documents Likely Required: CIDB, Bank Guarantee" in message
     assert "Recommended Action: Recommended - review the tender details and prepare a bid." in message
+
+
+def test_manual_review_section_documents_required_falls_back_when_none_detected():
+    dossier = _dossier("eperolehan:1")
+    message = _build_message(manual_review_dossiers=[dossier])
+    assert "Documents Likely Required: None detected - confirm manually" in message
 
 
 def test_manual_review_section_handles_missing_predictions_gracefully():
@@ -211,17 +249,9 @@ def test_manual_review_section_handles_missing_predictions_gracefully():
         recommended_action=None,
     )
 
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=[dossier],
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
+    message = _build_message(manual_review_dossiers=[dossier])
 
-    assert "Estimated MOF Code(s): None identified" in message
+    assert "Estimated MOF: None identified" in message
     assert "Estimated Capabilities: None identified" in message
     assert "Closing Date: Not stated" in message
     assert "Recommended Action: Not available - review manually." in message
@@ -231,15 +261,7 @@ def test_manual_review_section_ranks_by_ai_score_not_input_order():
     low = _dossier("a", title="Low Score Tender", winning_probability=10)
     high = _dossier("b", title="High Score Tender", winning_probability=95)
 
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=[low, high],
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
+    message = _build_message(manual_review_dossiers=[low, high])
 
     assert message.index("High Score Tender") < message.index("Low Score Tender")
 
@@ -250,15 +272,7 @@ def test_manual_review_section_caps_at_five_and_shows_overflow_message():
         for i in range(8)
     ]
 
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=dossiers,
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
-    )
+    message = _build_message(manual_review_dossiers=dossiers)
 
     for i in range(TOP_MANUAL_REVIEW_LIMIT):
         assert f"Manual Review Tender {i}" in message
@@ -271,18 +285,116 @@ def test_manual_review_section_caps_at_five_and_shows_overflow_message():
 
 def test_manual_review_section_no_overflow_message_when_five_or_fewer():
     dossiers = [_dossier(f"t:{i}", title=f"Manual Review Tender {i}") for i in range(3)]
+    message = _build_message(manual_review_dossiers=dossiers)
+    assert "more Manual Review tenders" not in message
 
-    message = build_summary_message(
-        report_date=TODAY,
-        total_scanned=10,
-        matched_count=0,
-        high_priority_count=0,
-        manual_review_dossiers=dossiers,
-        top_scores=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
+
+def test_manual_review_section_handles_no_tenders():
+    message = _build_message()
+    assert "No tenders need manual review today." in message
+
+
+def test_award_intelligence_shows_no_data_message_when_empty():
+    message = _build_message()
+    assert "🏆 Recent Award Intelligence" in message
+    assert "No award data available yet." in message
+
+
+def test_award_intelligence_shows_awards_when_present():
+    award = _award(winner_company="Example Sdn Bhd", award_amount="RM 250,000.00", agency="Tourism Malaysia")
+    message = _build_message(recent_awards=[award])
+
+    assert "Winner: Example Sdn Bhd" in message
+    assert "Award Value: RM 250,000.00" in message
+    assert "Agency: Tourism Malaysia" in message
+
+
+def test_award_intelligence_shows_not_stated_when_amount_missing():
+    award = _award(award_amount=None)
+    message = _build_message(recent_awards=[award])
+    assert "Award Value: Not stated" in message
+
+
+def test_proposal_readiness_shows_only_high_priority_tenders():
+    high = _score(title="High Priority Tender", opportunity_score=HIGH_PRIORITY_MIN_SCORE)
+    low = _score(tender_ref="myprocurement:2", title="Low Priority Tender", opportunity_score=HIGH_PRIORITY_MIN_SCORE - 1)
+
+    message = _build_message(
+        top_scores=[high, low],
+        top_readiness=[_readiness(), _readiness()],
     )
 
-    assert "more Manual Review tenders" not in message
+    assert "📋 Proposal Readiness" in message
+    assert "High Priority Tender" in message.split("📋 Proposal Readiness")[1].split("🧠")[0]
+    assert "Low Priority Tender" not in message.split("📋 Proposal Readiness")[1].split("🧠")[0]
+
+
+def test_proposal_readiness_shows_ready_and_missing():
+    score = _score(title="Sample Tender", opportunity_score=90)
+    readiness = _readiness(cidb_ready=False, iso_ready=True, bank_guarantee_ready=False, readiness_percentage=40)
+
+    message = _build_message(top_scores=[score], top_readiness=[readiness])
+
+    section = message.split("📋 Proposal Readiness")[1].split("🧠")[0]
+    assert "Ready:" in section
+    assert "ISO" in section.split("Ready:")[1].split("\n")[0]
+    assert "Missing:" in section
+    assert "CIDB" in section.split("Missing:")[1].split("\n")[0]
+    assert "Bank Guarantee" in section.split("Missing:")[1].split("\n")[0]
+    assert "Readiness Percentage: 40%" in section
+
+
+def test_proposal_readiness_handles_no_high_priority_tenders():
+    message = _build_message()
+    assert "No high priority tenders today." in message
+
+
+def test_ai_advice_prioritises_high_priority_tender():
+    high = _score(title="Best Tender", agency="Agency A", opportunity_score=90)
+    message = _build_message(top_scores=[high], top_readiness=[_readiness()])
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "Prioritise today: Best Tender (Agency A) - 90/100." in section
+
+
+def test_ai_advice_falls_back_to_best_manual_review_when_no_high_priority_match():
+    dossier = _dossier("a", title="Manual Review Lead", agency="Agency B", winning_probability=55)
+    message = _build_message(manual_review_dossiers=[dossier])
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "Prioritise today: Manual Review Lead (Agency B)" in section
+    assert "55%" in section
+
+
+def test_ai_advice_reports_ignored_count():
+    message = _build_message(ignored_count=42)
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "Ignore: 42 tender(s)" in section
+
+
+def test_ai_advice_reports_estimated_value_when_budget_found():
+    dossier = _dossier(
+        "a",
+        checklist=RequirementsChecklist(
+            budget="RM 100,000.00",
+            needs_cidb=False,
+            needs_iso=False,
+            needs_presentation=False,
+            needs_company_profile=False,
+            needs_bank_guarantee=False,
+            needs_past_experience=False,
+            needs_technical_proposal=False,
+            winning_probability=50,
+            summary="x",
+        ),
+    )
+    message = _build_message(manual_review_dossiers=[dossier])
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "Estimated potential value: RM 100,000.00" in section
+
+
+def test_ai_advice_reports_no_value_data_when_no_budgets_found():
+    message = _build_message()
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "Estimated potential value: not enough data" in section
 
 
 def test_manual_review_alert_message_matches_required_format():

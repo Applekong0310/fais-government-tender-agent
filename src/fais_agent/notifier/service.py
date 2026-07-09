@@ -3,12 +3,14 @@ builds messages, and sends them - guaranteed never to raise, so a Telegram
 outage or misconfiguration can never crash the daily report run.
 """
 
+import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from ..awards.models import AwardResult
 from ..manual_review import storage as manual_review_storage
-from ..manual_review.models import ManualReviewDossier
+from ..manual_review.models import ManualReviewDossier, TenderReadiness
 from ..scorer.models import OpportunityScore
 from .config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH, load_telegram_config
 from .formatter import (
@@ -18,11 +20,54 @@ from .formatter import (
 )
 from .telegram_client import send_telegram_message
 
+# Telegram hard-rejects any single message over 4096 characters. The daily
+# digest (Date/Summary/Top 5 Opportunities/Top 5 Manual Review/Award
+# Intelligence/Proposal Readiness/AI Advice) routinely exceeds that, so long
+# messages are split into multiple sequential sends rather than silently
+# failing. _PART_PREFIX_RESERVE leaves room for the "(Part X/Y)" prefix
+# added to each part so the prefixed message never itself exceeds the hard
+# limit.
+TELEGRAM_HARD_MAX_MESSAGE_LENGTH = 4096
+_PART_PREFIX_RESERVE = 32
+TELEGRAM_MAX_MESSAGE_LENGTH = TELEGRAM_HARD_MAX_MESSAGE_LENGTH - _PART_PREFIX_RESERVE
+_CHUNK_SEND_DELAY_SECONDS = 0.4
+
 
 @dataclass(frozen=True)
 class NotificationResult:
     sent: bool
     reason: str
+
+
+def _split_message(text: str, max_length: int = TELEGRAM_MAX_MESSAGE_LENGTH) -> list[str]:
+    """Splits text into Telegram-safe chunks at blank-line section
+    boundaries wherever possible (never mid-word). Falls back to a hard
+    slice only if a single section is, on its own, still longer than
+    max_length (not expected in practice given how short each digest
+    section is, but handled rather than left to crash).
+    """
+    if len(text) <= max_length:
+        return [text]
+
+    paragraphs = text.split("\n\n")
+    chunks = []
+    current = ""
+    for paragraph in paragraphs:
+        candidate = f"{current}\n\n{paragraph}" if current else paragraph
+        if len(candidate) <= max_length:
+            current = candidate
+            continue
+        if current:
+            chunks.append(current)
+        if len(paragraph) <= max_length:
+            current = paragraph
+        else:
+            for i in range(0, len(paragraph), max_length):
+                chunks.append(paragraph[i : i + max_length])
+            current = ""
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def _send_text(text: str, config_path: Path, env_path: Path) -> NotificationResult:
@@ -40,7 +85,18 @@ def _send_text(text: str, config_path: Path, env_path: Path) -> NotificationResu
                 reason="Telegram is enabled but TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are missing from .env.",
             )
 
-        send_telegram_message(telegram_config.bot_token, telegram_config.chat_id, text)
+        chunks = _split_message(text)
+        for i, chunk in enumerate(chunks, start=1):
+            part_text = chunk if len(chunks) == 1 else f"(Part {i}/{len(chunks)})\n\n{chunk}"
+            send_telegram_message(telegram_config.bot_token, telegram_config.chat_id, part_text)
+            if i < len(chunks):
+                time.sleep(_CHUNK_SEND_DELAY_SECONDS)
+
+        if len(chunks) > 1:
+            return NotificationResult(
+                sent=True,
+                reason=f"Sent in {len(chunks)} parts (message exceeded Telegram's 4096-character limit).",
+            )
         return NotificationResult(sent=True, reason="Sent.")
 
     except Exception as exc:  # noqa: BLE001 - a failed notification must never crash the pipeline
@@ -51,9 +107,14 @@ def send_daily_report_notification(
     report_date: date,
     total_scanned: int,
     matched_count: int,
+    exact_match_count: int,
+    ai_estimated_match_count: int,
+    ignored_count: int,
     high_priority_count: int,
     manual_review_dossiers: list[ManualReviewDossier],
     top_scores: list[OpportunityScore],
+    top_readiness: list[TenderReadiness],
+    recent_awards: list[AwardResult],
     report_path: Path,
     config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
     env_path: Path = DEFAULT_ENV_PATH,
@@ -62,9 +123,14 @@ def send_daily_report_notification(
         report_date=report_date,
         total_scanned=total_scanned,
         matched_count=matched_count,
+        exact_match_count=exact_match_count,
+        ai_estimated_match_count=ai_estimated_match_count,
+        ignored_count=ignored_count,
         high_priority_count=high_priority_count,
         manual_review_dossiers=manual_review_dossiers,
         top_scores=top_scores,
+        top_readiness=top_readiness,
+        recent_awards=recent_awards,
         report_path=report_path,
     )
     return _send_text(message, config_path, env_path)

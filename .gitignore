@@ -18,6 +18,8 @@ data/processed/*
 !data/processed/.gitkeep
 data/matched_tenders.json
 data/scored_opportunities.json
+data/awards/*
+!data/awards/.gitkeep
 
 # Generated reports
 reports/*

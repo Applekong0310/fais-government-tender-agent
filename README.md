@@ -37,9 +37,11 @@ src/fais_agent/
   manual_review/        Manual Review AI assistant (dossiers + PDF analysis)
   knowledge/            Scans knowledge/ to check what documents we have on file
   notifier/             Telegram Notification Assistant
+  awards/               Award result data (read-only stub - see "Award Intelligence" below)
 data/
   raw/                  Downloaded tender documents (not committed to Git)
   processed/            Working/derived data (not committed to Git)
+  awards/awards.json    Award results, IF the Award Result Agent has populated it (not committed to Git)
 reports/                Generated daily reports (not committed to Git)
 logs/                   Daily run logs, e.g. daily_run.log (not committed to Git)
 uploads/                Drop manually downloaded tender documents here, sorted
@@ -475,25 +477,57 @@ venv\Scripts\python.exe -c "from fais_agent.manual_review.uploads import process
 
 ## Telegram notifications (Phase 8)
 
-After each daily report is generated, `generate_daily_report()` tries to send
-a short summary to Telegram - date, tenders scanned, matched tenders, high
-priority opportunities, the top 3 matched opportunities, a Manual Review
-summary, and the full report's file path - followed by uploads/ processing
+After each daily report is generated, `generate_daily_report()` sends a full
+daily digest to Telegram (not just counts) - followed by uploads/ processing
 and any per-tender Manual Review alerts (see "Per-tender Manual Review
 alerts + uploads/ auto-ingestion" above). A failed or unconfigured Telegram
-send **never** crashes the report run - it's always a best-effort side effect.
+send **never** crashes the report run - it's always a best-effort side
+effect, and "always send the latest report after every successful run" is
+enforced by generate_daily_report() calling it unconditionally on every run,
+not just when something noteworthy happened.
 
-**Manual Review tenders get equal billing, not just matched ones.** Matched
-tenders aren't the only opportunities worth a look - a tender needing manual
-review (no automated download path) can be just as valuable, so the message
-also ranks every manual-review tender using the same AI scoring engine as
-everything else (Phase 6's `opportunity_score`, carried onto each dossier)
-and shows the **top 5** in full: Agency, Tender Title, AI Estimated Match %,
-Estimated MOF Code(s), Estimated Capabilities, Closing Date, and Recommended
-Action. To avoid spamming Telegram with a wall of text, anything beyond the
-top 5 collapses into one line - `...and X more Manual Review tenders. See
-today's Executive Report for the full list.` - where the complete set is
-always available.
+**The digest, section by section:**
+
+- **📅 Date**
+- **📊 Summary** - total tenders scanned, total exact MOF matches, total AI
+  estimated (keyword) matches, total manual review, total ignored (no MOF
+  or keyword relevance at all).
+- **⭐ Top 5 Opportunities** - Agency, Tender Title, Source Website, Closing
+  Date, Opportunity Score, Matching MOF, AI Recommendation, for the best 5
+  matched tenders.
+- **⭐ Top 5 Manual Review** - Agency, Tender Title, Source Website,
+  Estimated Match %, Estimated MOF, Estimated Capabilities, Closing Date,
+  Documents Likely Required, Recommended Action, ranked by the same AI
+  scoring engine as everything else (Phase 6's `opportunity_score`, carried
+  onto each dossier). To avoid spamming Telegram with a wall of text,
+  anything beyond the top 5 collapses into one line - `...and X more Manual
+  Review tenders. See today's Executive Report for the full list.`
+- **🏆 Recent Award Intelligence** - Winner, Award Value, Agency, if any
+  award data is on file. **Always empty today** - the Award Result Agent
+  (Module 1: searching public sources for award result pages) has not been
+  built yet, so `data/awards/awards.json` never exists yet. The report
+  section is wired up and ready - it starts working automatically the day
+  that module ships, no further report/notifier changes needed.
+- **📋 Proposal Readiness** - Ready / Missing / Readiness Percentage for
+  each high-priority tender (score ≥ 65%) among the Top 5 Opportunities.
+  Estimated from title/agency text the same way a Manual Review dossier's
+  readiness is (`manual_review.engine.build_requirements_checklist` +
+  `assess_readiness`), computed fresh for every top opportunity even if it
+  never needed a Manual Review dossier (e.g. its document already
+  auto-downloaded successfully).
+- **🧠 AI Executive Advice** - which tender to prioritise today, which
+  tenders are safe to ignore, which documents to download first, and an
+  estimated potential value. The value line is honest about a real
+  limitation: budget is only ever opportunistically regex-extracted from a
+  tender's title/agency text (`RM ...` patterns) - most tenders never state
+  one there, so this line is usually "not enough data" rather than a
+  fabricated total.
+
+**Long messages are split automatically.** With this much content, a day
+with several matched tenders routinely exceeds Telegram's hard 4096-character
+limit per message - rather than the send silently failing, `notifier/service.py`
+splits the digest into multiple sequential messages (numbered `(Part X/Y)`)
+at section boundaries.
 
 **Setup:**
 
@@ -547,7 +581,9 @@ from pathlib import Path
 from fais_agent.notifier import send_daily_report_notification
 result = send_daily_report_notification(
     report_date=date.today(), total_scanned=10, matched_count=2,
+    exact_match_count=1, ai_estimated_match_count=1, ignored_count=7,
     high_priority_count=1, manual_review_dossiers=[], top_scores=[],
+    top_readiness=[], recent_awards=[],
     report_path=Path('reports/example.md'),
 )
 print(result.sent, result.reason)
@@ -681,3 +717,7 @@ This project is being built phase by phase. Current status:
 - [x] Scheduling/automation (`run_daily.py`, `scripts/setup_scheduled_task.ps1`, `logs/daily_run.log`) - runs the full pipeline automatically every day at 9:00 AM
 - [x] Per-tender Manual Review Telegram alerts (ranked by AI score, top 5 in the digest + immediate alerts for scores ≥ 65%)
 - [x] uploads/&lt;Agency&gt;/ auto-ingestion pipeline - drop downloaded tender documents in, processed automatically on the next run
+- [x] Full Telegram daily digest (Date, Summary counts, Top 5 Opportunities, Top 5 Manual Review, Award Intelligence, Proposal Readiness, AI Executive Advice) - long messages auto-split across multiple sends
+- [ ] Award Result Agent (Module 1) - NOT built yet. `src/fais_agent/awards/` currently only reads `data/awards/awards.json` (empty until this module ships); searching public sources for award result pages, capturing winner/amount/date, and linking back to prior tenders is still to do.
+- [ ] Competitor Intelligence Agent (Module 2) - NOT built yet, depends on Module 1's award data.
+- [ ] Proposal Draft Agent (Module 3) - NOT built yet.

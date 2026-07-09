@@ -1,4 +1,5 @@
-"""Builds the short Telegram summary message for a daily report.
+"""Builds the daily Telegram report message and the per-tender Manual
+Review alert message.
 
 Plain text only (no Markdown/HTML parse_mode) - tender titles come from
 government portals and can contain characters ("*", "_", "[") that would
@@ -8,22 +9,25 @@ otherwise need escaping to avoid Telegram rejecting the message.
 from datetime import date
 from pathlib import Path
 
-from ..manual_review.models import ManualReviewDossier
+from ..awards.models import AwardResult
+from ..manual_review.models import ManualReviewDossier, TenderReadiness
 from ..manual_review.uploads import sanitize_agency_folder_name
 from ..scorer.models import OpportunityScore
 
-TOP_OPPORTUNITIES_LIMIT = 3
+TOP_OPPORTUNITIES_LIMIT = 5
 TOP_MANUAL_REVIEW_LIMIT = 5
+TOP_AWARDS_LIMIT = 5
 
-# A Manual Review tender is "high-scoring" enough to warrant its own
-# immediate alert (rather than just appearing in the daily digest) at the
-# same threshold Phase 6/7 already use for "high priority" - one consistent
-# meaning for that tier across the whole system.
-MANUAL_REVIEW_ALERT_MIN_SCORE = 65
+# A tender is "high priority" - warranting its own Manual Review alert, and
+# a Proposal Readiness breakdown in the digest - at the same threshold
+# Phase 6/7 already use everywhere else, so this one number always means
+# the same thing across the whole system.
+HIGH_PRIORITY_MIN_SCORE = 65
+MANUAL_REVIEW_ALERT_MIN_SCORE = HIGH_PRIORITY_MIN_SCORE
 
-# Human-readable source names for the alert message ("Website: ePerolehan")
-# - short display forms, distinct from config/tender_sources.yaml's longer
-# "name" field (e.g. "ePerolehan Tender Notice") which is meant for reports.
+# Human-readable source names ("Source: ePerolehan") - short display forms,
+# distinct from config/tender_sources.yaml's longer "name" field (e.g.
+# "ePerolehan Tender Notice") which is meant for the Markdown report.
 SOURCE_DISPLAY_NAMES = {
     "eperolehan": "ePerolehan",
     "myprocurement": "MyProcurement",
@@ -42,12 +46,41 @@ PUBLIC_DOCUMENTS_CHECKLIST = [
     "✗ BOQ (Login Required)",
 ]
 
-# What the alert tells the user to go log in and fetch manually.
+# What the per-tender alert tells the user to go log in and fetch manually.
 MANUAL_REVIEW_RECOMMENDED_DOCUMENTS = [
     "RFQ",
     "BOQ",
     "Specification",
 ]
+
+# checklist field -> short display label, for "Documents Likely Required"
+# and the Proposal Readiness Ready/Missing lists.
+_CHECKLIST_DOCUMENT_LABELS = [
+    ("needs_cidb", "CIDB"),
+    ("needs_iso", "ISO"),
+    ("needs_presentation", "Presentation"),
+    ("needs_company_profile", "Company Profile"),
+    ("needs_bank_guarantee", "Bank Guarantee"),
+    ("needs_past_experience", "Past Experience"),
+    ("needs_technical_proposal", "Technical Proposal"),
+]
+
+_READINESS_ITEM_LABELS = [
+    ("cidb_ready", "CIDB"),
+    ("iso_ready", "ISO"),
+    ("bank_guarantee_ready", "Bank Guarantee"),
+    ("past_experience_ready", "Past Experience"),
+    ("company_profile_ready", "Company Profile"),
+]
+
+
+def _source_name(source_id: str) -> str:
+    return SOURCE_DISPLAY_NAMES.get(source_id, source_id)
+
+
+def _format_documents_likely_required(dossier: ManualReviewDossier) -> str:
+    labels = [label for field, label in _CHECKLIST_DOCUMENT_LABELS if getattr(dossier.checklist, field)]
+    return ", ".join(labels) if labels else "None detected - confirm manually against the real document."
 
 
 def _format_estimated_codes(dossier: ManualReviewDossier) -> str:
@@ -66,10 +99,12 @@ def _format_manual_review_item(index: int, dossier: ManualReviewDossier) -> str:
     return (
         f"{index}. {dossier.title}\n"
         f"   Agency: {dossier.agency}\n"
-        f"   AI Estimated Match: {dossier.checklist.winning_probability}%\n"
-        f"   Estimated MOF Code(s): {_format_estimated_codes(dossier)}\n"
+        f"   Source: {_source_name(dossier.source_id)}\n"
+        f"   Estimated Match: {dossier.checklist.winning_probability}%\n"
+        f"   Estimated MOF: {_format_estimated_codes(dossier)}\n"
         f"   Estimated Capabilities: {_format_estimated_capabilities(dossier)}\n"
         f"   Closing Date: {dossier.closing_date or 'Not stated'}\n"
+        f"   Documents Likely Required: {_format_documents_likely_required(dossier)}\n"
         f"   Recommended Action: {dossier.recommended_action or 'Not available - review manually.'}"
     )
 
@@ -83,10 +118,11 @@ def _build_manual_review_section(manual_review_dossiers: list[ManualReviewDossie
     would be spam. Anything beyond the top 5 gets one summary line pointing
     at the full Executive Report instead.
     """
+    lines = ["⭐ Top 5 Manual Review", ""]
     total = len(manual_review_dossiers)
-    lines = [f"Manual Review Summary: {total} tender(s) need manual review today."]
 
     if total == 0:
+        lines.append("No tenders need manual review today.")
         lines.append("")
         return lines
 
@@ -95,9 +131,6 @@ def _build_manual_review_section(manual_review_dossiers: list[ManualReviewDossie
     )
     top = ranked[:TOP_MANUAL_REVIEW_LIMIT]
 
-    lines.append("")
-    lines.append(f"Top {len(top)} Manual Review tender(s) (ranked by AI score):")
-    lines.append("")
     for i, dossier in enumerate(top, start=1):
         lines.append(_format_manual_review_item(i, dossier))
         lines.append("")
@@ -112,42 +145,200 @@ def _build_manual_review_section(manual_review_dossiers: list[ManualReviewDossie
     return lines
 
 
+def _format_matching_mof(score: OpportunityScore) -> str:
+    if not score.matched_mof_codes:
+        return "N/A (keyword relevance only)"
+    codes_text = ", ".join(score.matched_mof_codes)
+    return f"{codes_text} ({score.matched_mof_description})" if score.matched_mof_description else codes_text
+
+
+def _format_opportunity_item(index: int, score: OpportunityScore) -> str:
+    return (
+        f"{index}. {score.title}\n"
+        f"   Agency: {score.agency}\n"
+        f"   Source: {_source_name(score.source_id)}\n"
+        f"   Closing Date: {score.closing_date or 'Not stated'}\n"
+        f"   Opportunity Score: {score.opportunity_score}/100 ({score.star_rating})\n"
+        f"   Matching MOF: {_format_matching_mof(score)}\n"
+        f"   AI Recommendation: {score.recommended_action}"
+    )
+
+
+def _build_top_opportunities_section(top_scores: list[OpportunityScore]) -> list[str]:
+    lines = ["⭐ Top 5 Opportunities", ""]
+    top = top_scores[:TOP_OPPORTUNITIES_LIMIT]
+
+    if not top:
+        lines.append("No matched opportunities today.")
+        lines.append("")
+        return lines
+
+    for i, score in enumerate(top, start=1):
+        lines.append(_format_opportunity_item(i, score))
+        lines.append("")
+
+    return lines
+
+
+def _build_award_intelligence_section(recent_awards: list[AwardResult]) -> list[str]:
+    """Shows the most recent published award results, if any are on file.
+
+    Always empty today - the Award Result Agent (Module 1: searching public
+    sources for award result pages) hasn't been built yet, so
+    data/awards/awards.json never exists yet. This section is wired up so
+    it starts working automatically the day that module ships, without any
+    further report/notifier changes.
+    """
+    lines = ["🏆 Recent Award Intelligence", ""]
+
+    if not recent_awards:
+        lines.append("No award data available yet.")
+        lines.append("")
+        return lines
+
+    for award in recent_awards[:TOP_AWARDS_LIMIT]:
+        lines.append(
+            f"Winner: {award.winner_company}\n"
+            f"Award Value: {award.award_amount or 'Not stated'}\n"
+            f"Agency: {award.agency}"
+        )
+        lines.append("")
+
+    return lines
+
+
+def _build_proposal_readiness_section(
+    top_scores: list[OpportunityScore], top_readiness: list[TenderReadiness]
+) -> list[str]:
+    """Shows Ready/Missing/Readiness % for each high-priority opportunity
+    (score >= HIGH_PRIORITY_MIN_SCORE) among the Top 5 - readiness is
+    estimated from title/agency text the same way a Manual Review dossier's
+    is, computed by the caller (reporter/service.py) since it needs the
+    real knowledge_base to do so.
+    """
+    lines = ["📋 Proposal Readiness", ""]
+
+    high_priority_pairs = [
+        (score, readiness)
+        for score, readiness in zip(top_scores, top_readiness)
+        if score.opportunity_score >= HIGH_PRIORITY_MIN_SCORE
+    ]
+
+    if not high_priority_pairs:
+        lines.append("No high priority tenders today.")
+        lines.append("")
+        return lines
+
+    for score, readiness in high_priority_pairs:
+        ready_labels = [label for field, label in _READINESS_ITEM_LABELS if getattr(readiness, field)]
+        missing_labels = [
+            label for field, label in _READINESS_ITEM_LABELS if not getattr(readiness, field)
+        ]
+        lines.append(
+            f"{score.title}\n"
+            f"Ready: {', '.join(ready_labels) if ready_labels else 'None'}\n"
+            f"Missing: {', '.join(missing_labels) if missing_labels else 'None'}\n"
+            f"Readiness Percentage: {readiness.readiness_percentage}%"
+        )
+        lines.append("")
+
+    return lines
+
+
+def _build_ai_advice_section(
+    top_scores: list[OpportunityScore],
+    manual_review_dossiers: list[ManualReviewDossier],
+    ignored_count: int,
+) -> list[str]:
+    lines = ["🧠 AI Executive Advice", ""]
+
+    high_priority = [s for s in top_scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE]
+    if high_priority:
+        top = high_priority[0]
+        lines.append(f"Prioritise today: {top.title} ({top.agency}) - {top.opportunity_score}/100.")
+    elif manual_review_dossiers:
+        best_manual = max(manual_review_dossiers, key=lambda d: d.checklist.winning_probability)
+        lines.append(
+            f"Prioritise today: {best_manual.title} ({best_manual.agency}) - "
+            f"our best manual-review lead at {best_manual.checklist.winning_probability}% estimated match."
+        )
+    else:
+        lines.append("Prioritise today: nothing stands out - routine monitoring is sufficient.")
+
+    if ignored_count:
+        lines.append(
+            f"Ignore: {ignored_count} tender(s) showed no relevance to our MOF codes or "
+            "capabilities - safe to skip."
+        )
+    else:
+        lines.append("Ignore: nothing flagged as irrelevant today.")
+
+    if manual_review_dossiers:
+        ranked_manual = sorted(
+            manual_review_dossiers, key=lambda d: d.checklist.winning_probability, reverse=True
+        )
+        first = ranked_manual[0]
+        lines.append(
+            f"Download first: {_format_documents_likely_required(first)} for "
+            f"{first.title} ({first.agency})."
+        )
+    else:
+        lines.append("Download first: nothing pending manual review today.")
+
+    budgets = [d.checklist.budget for d in manual_review_dossiers if d.checklist.budget]
+    if budgets:
+        lines.append(f"Estimated potential value: {', '.join(budgets[:5])}.")
+    else:
+        lines.append(
+            "Estimated potential value: not enough data - today's tenders did not state a "
+            "budget figure in their title/agency text."
+        )
+
+    return lines
+
+
 def build_summary_message(
     report_date: date,
     total_scanned: int,
     matched_count: int,
+    exact_match_count: int,
+    ai_estimated_match_count: int,
+    ignored_count: int,
     high_priority_count: int,
     manual_review_dossiers: list[ManualReviewDossier],
     top_scores: list[OpportunityScore],
+    top_readiness: list[TenderReadiness],
+    recent_awards: list[AwardResult],
     report_path: Path,
 ) -> str:
-    lines = [
-        f"FAIS Daily Tender Report - {report_date.strftime('%d %B %Y')}",
-        "",
-        f"Tenders scanned: {total_scanned}",
-        f"Matched tenders: {matched_count}",
-        f"High priority opportunities: {high_priority_count}",
-        "",
-    ]
+    sections = []
 
-    top = top_scores[:TOP_OPPORTUNITIES_LIMIT]
-    if top:
-        lines.append("Top opportunities:")
-        for i, score in enumerate(top, start=1):
-            lines.append(
-                f"{i}. {score.star_rating} ({score.opportunity_score}/100) "
-                f"{score.title} - {score.agency}"
-            )
-        lines.append("")
-    else:
-        lines.append("Top opportunities: none today.")
-        lines.append("")
+    sections.append(f"📅 Date\n{report_date.strftime('%d %B %Y')}")
 
-    lines.extend(_build_manual_review_section(manual_review_dossiers))
+    sections.append(
+        "📊 Summary\n"
+        f"- Total tenders scanned: {total_scanned}\n"
+        f"- Total exact MOF matches: {exact_match_count}\n"
+        f"- Total AI estimated matches: {ai_estimated_match_count}\n"
+        f"- Total manual review: {len(manual_review_dossiers)}\n"
+        f"- Total ignored: {ignored_count}"
+    )
 
-    lines.append(f"Full report: {report_path}")
+    sections.append("\n".join(_build_top_opportunities_section(top_scores)).rstrip())
+    sections.append("\n".join(_build_manual_review_section(manual_review_dossiers)).rstrip())
+    sections.append("\n".join(_build_award_intelligence_section(recent_awards)).rstrip())
+    sections.append(
+        "\n".join(_build_proposal_readiness_section(top_scores, top_readiness)).rstrip()
+    )
+    sections.append(
+        "\n".join(
+            _build_ai_advice_section(top_scores, manual_review_dossiers, ignored_count)
+        ).rstrip()
+    )
 
-    return "\n".join(lines)
+    sections.append(f"Full report: {report_path}")
+
+    return "\n\n".join(sections) + "\n"
 
 
 def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:
@@ -159,7 +350,7 @@ def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:
     uploads/ auto-ingestion pipeline (manual_review/uploads.py) can pick it
     up automatically.
     """
-    source_name = SOURCE_DISPLAY_NAMES.get(dossier.source_id, dossier.source_id)
+    source_name = _source_name(dossier.source_id)
     folder_name = sanitize_agency_folder_name(dossier.agency)
 
     lines = [

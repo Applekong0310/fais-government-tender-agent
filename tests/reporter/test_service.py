@@ -155,6 +155,112 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
     )
     assert captured["high_priority_count"] == expected_high_priority
 
+    # "a" has an exact MOF code from the source; "b" has none and doesn't
+    # match any keyword either ("medical supplies" != "stage setup")
+    assert captured["exact_match_count"] == 1
+    assert captured["ai_estimated_match_count"] == 0
+    assert captured["ignored_count"] == 1
+
+    # Proposal Readiness is computed fresh per top opportunity, one
+    # TenderReadiness per top_score, even though this tender never got a
+    # Manual Review dossier's readiness computed for it directly
+    assert len(captured["top_readiness"]) == len(captured["top_scores"])
+
+    # no data/awards/awards.json exists in this isolated tmp_path run
+    assert captured["recent_awards"] == []
+
+
+def test_generate_daily_report_computes_opportunity_readiness_from_title_text(tmp_path, monkeypatch):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+    monkeypatch.setattr(
+        service,
+        "fetch_all_current_listings",
+        lambda: [_listing("a", "TENDER REQUIRES CIDB REGISTRATION", mof_code="221305")],
+    )
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    captured = {}
+    monkeypatch.setattr(service, "send_daily_report_notification", lambda **kwargs: captured.update(kwargs))
+
+    service.generate_daily_report(
+        today=date(2026, 7, 8),
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
+        knowledge_dir=tmp_path / "knowledge",  # empty knowledge base - nothing on file
+    )
+
+    assert len(captured["top_readiness"]) == 1
+    readiness = captured["top_readiness"][0]
+    assert readiness.cidb_ready is False  # needed (title says so) but no CIDB cert on file
+    assert readiness.overall_ready is False
+
+
+def test_generate_daily_report_reads_real_awards_file_when_present(tmp_path, monkeypatch):
+    import json
+
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    awards_path = tmp_path / "awards.json"
+    awards_path.write_text(
+        json.dumps(
+            [
+                {
+                    "agency": "Tourism Malaysia",
+                    "tender_title": "International Roadshow 2026",
+                    "winner_company": "Example Sdn Bhd",
+                    "award_amount": "RM 250,000.00",
+                    "award_date": "01/07/2026",
+                    "source_url": "https://myprocurement.treasury.gov.my/keputusan/tender/123",
+                    "linked_tender_ref": None,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    captured = {}
+    monkeypatch.setattr(service, "send_daily_report_notification", lambda **kwargs: captured.update(kwargs))
+
+    service.generate_daily_report(
+        today=date(2026, 7, 8),
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
+        awards_path=awards_path,
+    )
+
+    assert len(captured["recent_awards"]) == 1
+    assert captured["recent_awards"][0].winner_company == "Example Sdn Bhd"
+
 
 def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypatch):
     source = TenderSource(

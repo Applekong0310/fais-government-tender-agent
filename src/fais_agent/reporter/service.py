@@ -6,17 +6,23 @@ import logging
 from datetime import date
 from pathlib import Path
 
+from ..awards import DEFAULT_AWARDS_PATH, load_awards
 from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
 from ..knowledge import CompanyKnowledgeBase, DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
 from ..manual_review import storage as manual_review_storage
-from ..manual_review.engine import build_dossier
-from ..manual_review.models import ManualReviewDossier
+from ..manual_review.engine import assess_readiness, build_dossier, build_requirements_checklist
+from ..manual_review.models import ManualReviewDossier, TenderReadiness
 from ..manual_review.uploads import DEFAULT_UPLOADS_DIR, process_uploads_folder
 from ..matcher import storage as matcher_storage
 from ..matcher.engine import match_tenders
-from ..matcher.models import TenderMatch
+from ..matcher.models import (
+    MATCH_TYPE_EXACT_MOF_CODE,
+    MATCH_TYPE_KEYWORD,
+    MATCH_TYPE_NO_MATCH,
+    TenderMatch,
+)
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..notifier.config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH
@@ -25,8 +31,16 @@ from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
 from ..scorer import storage as scorer_storage
 from ..scorer.config import load_agency_preferences
 from ..scorer.engine import score_opportunity
+from ..scorer.models import OpportunityScore
 from ..scorer.service import score_matches
 from .engine import HIGH_PRIORITY_MIN_SCORE, render_report
+
+# How many of the best-scoring opportunities get full Proposal Readiness
+# detail in the Telegram digest - readiness is estimated from title/agency
+# text (same methodology as Manual Review dossiers), computed fresh here
+# since a matched opportunity doesn't necessarily have a dossier (e.g. its
+# document already auto-downloaded successfully).
+TOP_OPPORTUNITIES_READINESS_LIMIT = 5
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
@@ -86,6 +100,24 @@ def _collect_manual_review_dossiers(
     return dossiers
 
 
+def _build_opportunity_readiness(
+    top_scores: list[OpportunityScore], knowledge_base: CompanyKnowledgeBase
+) -> list[TenderReadiness]:
+    """Estimates Proposal Readiness for each of the best-scoring opportunities,
+    the same way a Manual Review dossier's readiness is estimated (title +
+    agency text run through build_requirements_checklist/assess_readiness) -
+    necessary because a high-scoring opportunity doesn't always have a
+    dossier (e.g. MyProcurement's summary PDF already auto-downloaded, so no
+    manual review was ever needed for it).
+    """
+    readiness_list = []
+    for score in top_scores:
+        haystack = f"{score.title} {score.agency}"
+        checklist = build_requirements_checklist(haystack, score.opportunity_score)
+        readiness_list.append(assess_readiness(checklist, knowledge_base))
+    return readiness_list
+
+
 def generate_daily_report(
     today: date | None = None,
     output_dir: Path = DEFAULT_REPORTS_DIR,
@@ -99,6 +131,7 @@ def generate_daily_report(
     manual_review_dossiers_path: Path = manual_review_storage.DEFAULT_DOSSIERS_PATH,
     manual_review_analyses_dir: Path = manual_review_storage.DEFAULT_ANALYSES_DIR,
     uploads_dir: Path = DEFAULT_UPLOADS_DIR,
+    awards_path: Path = DEFAULT_AWARDS_PATH,
 ) -> Path:
     """Runs the full pipeline fresh (Phases 3, 5, 6, 4) and writes the
     executive report to reports/YYYY-MM-DD-executive-report.md. Also
@@ -125,7 +158,13 @@ def generate_daily_report(
     matches = match_tenders(listings, our_mof_codes, keyword_map)
     matches_by_ref = {match.tender_ref: match for match in matches}
     matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
-    logger.info("%d tender(s) scored above zero on matching.", len([m for m in matches if m.score > 0]))
+    exact_match_count = len([m for m in matches if m.match_type == MATCH_TYPE_EXACT_MOF_CODE])
+    ai_estimated_match_count = len([m for m in matches if m.match_type == MATCH_TYPE_KEYWORD])
+    ignored_count = len([m for m in matches if m.match_type == MATCH_TYPE_NO_MATCH])
+    logger.info(
+        "%d exact MOF match(es), %d AI-estimated match(es), %d ignored.",
+        exact_match_count, ai_estimated_match_count, ignored_count,
+    )
 
     logger.info("Scoring opportunities...")
     scores = score_matches(matches)
@@ -154,14 +193,22 @@ def generate_daily_report(
     logger.info("Executive report written to %s", output_path)
 
     high_priority_count = len([s for s in scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE])
+    top_scores = scores[:TOP_OPPORTUNITIES_READINESS_LIMIT]
+    top_readiness = _build_opportunity_readiness(top_scores, knowledge_base)
+    recent_awards = load_awards(awards_path)
     try:
         notification_result = send_daily_report_notification(
             report_date=today,
             total_scanned=len(listings),
             matched_count=len(scores),
+            exact_match_count=exact_match_count,
+            ai_estimated_match_count=ai_estimated_match_count,
+            ignored_count=ignored_count,
             high_priority_count=high_priority_count,
             manual_review_dossiers=manual_review_dossiers,
-            top_scores=scores[:3],
+            top_scores=top_scores,
+            top_readiness=top_readiness,
+            recent_awards=recent_awards,
             report_path=output_path,
             config_path=telegram_config_path,
             env_path=telegram_env_path,

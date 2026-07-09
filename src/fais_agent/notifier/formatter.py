@@ -6,7 +6,7 @@ government portals and can contain characters ("*", "_", "[") that would
 otherwise need escaping to avoid Telegram rejecting the message.
 """
 
-from datetime import date
+from datetime import date, datetime
 
 from ..awards.models import AwardResult
 from ..manual_review.models import ManualReviewDossier, TenderReadiness
@@ -463,6 +463,25 @@ def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:
         "✔ Estimate winning probability",
     ]
     return "\n".join(lines)
+
+
+def build_pipeline_status_message(success: bool, run_at: datetime, detail: str) -> str:
+    """A short Telegram notice about the SCHEDULED TASK's own outcome -
+    distinct from the daily digest's tender content (build_daily_digest_messages).
+    Exists to cover the gap a content-only digest can't: if the pipeline
+    crashes before a report/digest is ever generated (e.g. a tender site is
+    unreachable), nothing else would tell the user their 9am job failed.
+    """
+    header = "✅ FAIS Daily Task - SUCCESS" if success else "❌ FAIS Daily Task - FAILED"
+    return "\n".join(
+        [
+            header,
+            "",
+            f"Run time: {run_at.strftime('%d %B %Y, %H:%M')}",
+            "",
+            detail,
+        ]
+    )
 
 
 TEST_MESSAGE = (

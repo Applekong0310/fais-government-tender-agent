@@ -12,8 +12,29 @@
     score, report, Telegram notify) and logs every run to
     logs\daily_run.log.
 
-    Safe to re-run any time (e.g. after moving the project folder) - it
-    just re-registers the task with the current paths.
+    The task is configured to:
+      - Run at the given time every day (default 09:00).
+      - Run whether the user is logged in or not (LogonType S4U - no
+        password is stored; this only works for tasks that don't need
+        network credentials, which run_daily.py doesn't).
+      - Wake the computer from sleep to run, if needed (-WakeToRun).
+      - Automatically retry 5 minutes after a failed run, up to 3 times
+        (-RestartInterval / -RestartCount). Task Scheduler treats a
+        non-zero process exit code as a failed run, and run_daily.py
+        already exits 1 on any unhandled pipeline error.
+      - Start as soon as possible if the computer was off/asleep at 9am
+        (-StartWhenAvailable), and keep running even if the machine goes
+        idle mid-run (-DontStopOnIdleEnd).
+
+    Execution logs (logs\daily_run.log) and Telegram success/failure
+    notifications (sent by run_daily.py itself via
+    send_pipeline_status_notification, independent of Task Scheduler) are
+    handled entirely in Python - this script only controls WHEN and HOW
+    the task runs, not what it reports.
+
+    Safe to re-run any time (e.g. after moving the project folder, or to
+    pick up settings changes made to this script) - it just re-registers
+    the task with the current paths and settings.
 
 .PARAMETER Time
     Time of day to run, 24-hour "HH:mm" format. Default "09:00".
@@ -62,18 +83,29 @@ if (-not (Test-Path $ScriptPath)) {
 
 $Action = New-ScheduledTaskAction -Execute $PythonExe -Argument "`"$ScriptPath`"" -WorkingDirectory $ProjectRoot
 $Trigger = New-ScheduledTaskTrigger -Daily -At $Time
-$Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -DontStopOnIdleEnd -WakeToRun
+$Settings = New-ScheduledTaskSettingsSet `
+    -StartWhenAvailable `
+    -DontStopOnIdleEnd `
+    -WakeToRun `
+    -RestartInterval (New-TimeSpan -Minutes 5) `
+    -RestartCount 3
+$Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U
 
 Register-ScheduledTask `
     -TaskName $TaskName `
     -Action $Action `
     -Trigger $Trigger `
     -Settings $Settings `
-    -Description "Runs the FAIS Government Intelligence Platform daily pipeline (monitor, download, match, score, report, Telegram) once a day." `
+    -Principal $Principal `
+    -Description "Runs the FAIS Government Intelligence Platform daily pipeline (monitor, download, match, score, report, Telegram) once a day. Runs whether logged in or not, wakes the machine if asleep, retries after 5 minutes (up to 3 times) on failure, and sends a Telegram success/failure notice every run." `
     -Force | Out-Null
 
 Write-Host "Scheduled task '$TaskName' registered to run daily at $Time using:"
 Write-Host "  $PythonExe $ScriptPath"
+Write-Host ""
+Write-Host "Configured to: run whether logged in or not, wake the computer if asleep,"
+Write-Host "retry after 5 minutes (up to 3 times) on failure, and log every run to"
+Write-Host "logs\daily_run.log. run_daily.py sends a Telegram SUCCESS/FAILED notice itself."
 Write-Host ""
 Write-Host "Useful commands:"
 Write-Host "  Get-ScheduledTask -TaskName '$TaskName'        # check it exists"

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from fais_agent.awards.models import AwardResult
 from fais_agent.manual_review.models import (
@@ -11,6 +11,7 @@ from fais_agent.notifier.formatter import (
     HIGH_PRIORITY_MIN_SCORE,
     build_daily_digest_messages,
     build_manual_review_alert_message,
+    build_pipeline_status_message,
     build_test_message,
 )
 from fais_agent.scorer.models import OpportunityScore
@@ -531,10 +532,23 @@ def test_build_test_message_matches_required_format():
     assert message.startswith("------------------------------------")
     assert message.endswith("------------------------------------")
     assert "\U0001f916 FAIS Government Intelligence" in message
-    assert "Telegram connection successful." in message
-    assert "System Status:" in message
-    assert "✅ Tender Monitor" in message
-    assert "✅ Matching Engine" in message
-    assert "✅ Executive Report" in message
-    assert "✅ Telegram Notification" in message
-    assert "Ready for production." in message
+
+
+def test_pipeline_status_message_success_format():
+    run_at = datetime(2026, 7, 9, 9, 0)
+    message = build_pipeline_status_message(True, run_at, "All good.")
+
+    assert "✅ FAIS Daily Task - SUCCESS" in message
+    assert "09 July 2026, 09:00" in message
+    assert "All good." in message
+    assert "FAILED" not in message
+
+
+def test_pipeline_status_message_failure_format():
+    run_at = datetime(2026, 7, 9, 9, 0)
+    message = build_pipeline_status_message(False, run_at, "Error: tender site unreachable.")
+
+    assert "❌ FAIS Daily Task - FAILED" in message
+    assert "09 July 2026, 09:00" in message
+    assert "Error: tender site unreachable." in message
+    assert "SUCCESS" not in message

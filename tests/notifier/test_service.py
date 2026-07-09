@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 import requests
 
@@ -321,6 +321,70 @@ def test_send_manual_review_alerts_skips_tenders_with_existing_analysis(tmp_path
     assert len(sent) == 1
     assert "Still Needed" in sent[0]
     assert "Already Handled" not in sent[0]
+
+
+def test_send_pipeline_status_notification_sends_success_message(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    captured = {}
+    monkeypatch.setattr(
+        service, "send_telegram_message", lambda bt, cid, text: captured.update(text=text)
+    )
+
+    result = service.send_pipeline_status_notification(
+        success=True,
+        run_at=datetime(2026, 7, 9, 9, 0),
+        detail="All good.",
+        config_path=config_path,
+        env_path=env_path,
+    )
+
+    assert result.sent is True
+    assert "SUCCESS" in captured["text"]
+    assert "All good." in captured["text"]
+
+
+def test_send_pipeline_status_notification_sends_failure_message(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    captured = {}
+    monkeypatch.setattr(
+        service, "send_telegram_message", lambda bt, cid, text: captured.update(text=text)
+    )
+
+    result = service.send_pipeline_status_notification(
+        success=False,
+        run_at=datetime(2026, 7, 9, 9, 0),
+        detail="Error: tender site unreachable.",
+        config_path=config_path,
+        env_path=env_path,
+    )
+
+    assert result.sent is True
+    assert "FAILED" in captured["text"]
+    assert "tender site unreachable" in captured["text"]
+
+
+def test_send_pipeline_status_notification_disabled_does_not_send(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "send_telegram_message", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("should not be called")
+    ))
+    config_path = _write_config(tmp_path, enabled=False)
+
+    result = service.send_pipeline_status_notification(
+        success=True,
+        run_at=datetime(2026, 7, 9, 9, 0),
+        detail="All good.",
+        config_path=config_path,
+        env_path=tmp_path / "no.env",
+    )
+
+    assert result.sent is False
+    assert "disabled" in result.reason.lower()
 
 
 def test_split_message_returns_single_chunk_when_under_limit():

@@ -5,7 +5,7 @@ outage or misconfiguration can never crash the daily report run.
 
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from ..awards.models import AwardResult
@@ -17,6 +17,7 @@ from .formatter import (
     MANUAL_REVIEW_ALERT_MIN_SCORE,
     build_daily_digest_messages,
     build_manual_review_alert_message,
+    build_pipeline_status_message,
 )
 from .telegram_client import send_telegram_document, send_telegram_message
 
@@ -188,6 +189,22 @@ def send_daily_report_notification(
         )
 
     return results
+
+
+def send_pipeline_status_notification(
+    success: bool,
+    run_at: datetime,
+    detail: str,
+    config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
+    env_path: Path = DEFAULT_ENV_PATH,
+) -> NotificationResult:
+    """Sends a short Telegram notice about the SCHEDULED TASK's own
+    success/failure - separate from send_daily_report_notification's tender
+    content, and called even when the pipeline crashes before any digest
+    is ever built, so a totally failed 9am run is never silent.
+    """
+    message = build_pipeline_status_message(success, run_at, detail)
+    return _send_text(message, config_path, env_path)
 
 
 def send_manual_review_alert(

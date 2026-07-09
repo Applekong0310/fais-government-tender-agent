@@ -685,16 +685,14 @@ Send a one-off test notification without running the whole pipeline:
 ```powershell
 venv\Scripts\python.exe -c "
 from datetime import date
-from pathlib import Path
 from fais_agent.notifier import send_daily_report_notification
-result = send_daily_report_notification(
+results = send_daily_report_notification(
     report_date=date.today(), total_scanned=10, matched_count=2,
     exact_match_count=1, ai_estimated_match_count=1, ignored_count=7,
     high_priority_count=1, manual_review_dossiers=[], top_scores=[],
     top_readiness=[], recent_awards=[],
-    report_path=Path('reports/example.md'),
 )
-print(result.sent, result.reason)
+for r in results: print(r.sent, r.reason)
 "
 ```
 
@@ -709,7 +707,20 @@ Everything above (monitor tenders, download/record documents, match MOF
 codes, score opportunities, generate the executive report, send the
 Telegram notification) already happens inside one function call:
 `generate_daily_report()`. This phase wraps that in one command you can run
-by hand or schedule to run automatically every day at 9:00 AM.
+by hand or schedule to run automatically every day at 9:00 AM, reliably
+enough that a real production task can depend on it:
+
+1. **Runs daily at 9:00 AM.**
+2. **Runs whether you're logged in or not** - no session, no unlocked
+   screen, needed.
+3. **Wakes the computer if it's asleep** - a sleeping laptop still gets its
+   9am run.
+4. **Retries automatically 5 minutes after a failed run**, up to 3 times.
+5. **Keeps execution logs** - every run, manual or scheduled, is appended
+   to `logs\daily_run.log`.
+6. **Sends a Telegram notice if today's scheduled task failed.**
+7. **Sends a Telegram notice when today's scheduled task completed
+   successfully.**
 
 ### Run it manually
 
@@ -721,8 +732,10 @@ venv\Scripts\python.exe run_daily.py
 
 This runs the full pipeline once and prints progress to the console. It
 exits with code `0` on success, `1` if something in the pipeline failed
-unexpectedly (a Telegram problem never counts as a failure here - see
-"If Telegram fails" below).
+unexpectedly (a Telegram problem never counts as a pipeline failure - see
+"If Telegram fails" below). Either way, it ends by sending its own short
+Telegram SUCCESS/FAILED notice (see "Task status notifications" below) -
+this happens on a manual run too, not just a scheduled one.
 
 ### Schedule it for 9:00 AM every day (Windows Task Scheduler)
 
@@ -734,9 +747,28 @@ unexpectedly (a Telegram problem never counts as a failure here - see
 
 This registers a Windows Task Scheduler task named **"FAIS Daily Tender
 Report"** that runs `venv\Scripts\python.exe run_daily.py` every day at
-9:00 AM, using this project's own folder and virtual environment. It's
-safe to re-run any time (e.g. after moving the project folder) - it just
-re-registers the task with the current paths.
+9:00 AM, using this project's own folder and virtual environment, with all
+of the reliability requirements above baked into the task's settings:
+
+- **Run whether logged in or not**: registered with `LogonType S4U` - this
+  runs the task under your own Windows account without ever storing your
+  password (S4U/"Service for User" is Task Scheduler's built-in way to do
+  this - it's the same mechanism the "Do not store password" checkbox uses
+  in the Task Scheduler app). It only works for tasks that don't need
+  network credentials of their own, which `run_daily.py` doesn't (Telegram
+  auth comes from `.env`, not the Windows login).
+- **Wake to run**: `-WakeToRun`, so a sleeping machine wakes up for the
+  9am trigger.
+- **Retry on failure**: `-RestartInterval 5 minutes -RestartCount 3` - if
+  `run_daily.py` exits with a non-zero code (any unhandled pipeline
+  error), Task Scheduler automatically retries the whole run 5 minutes
+  later, up to 3 times, before giving up for the day.
+- **Start when available**: if the machine was off or asleep past 9am,
+  the task still runs as soon as it can, rather than skipping the day.
+
+It's safe to re-run any time (e.g. after moving the project folder, or to
+pick up a settings change made to the script) - it just re-registers the
+task with the current paths and settings.
 
 Useful follow-up commands (also printed by the script):
 
@@ -752,22 +784,33 @@ Get-ScheduledTaskInfo -TaskName "FAIS Daily Tender Report"    # see last run tim
 click through it yourself):**
 
 1. Press the Windows key, type **Task Scheduler**, and open it.
-2. In the right-hand panel, click **Create Basic Task...**
-3. Name it `FAIS Daily Tender Report`, click **Next**.
-4. Trigger: choose **Daily**, click **Next**, set the start time to
-   **9:00:00 AM**, click **Next**.
-5. Action: choose **Start a program**, click **Next**.
-6. In **Program/script**, browse to and select:
-   `<project folder>\venv\Scripts\python.exe`
-   (for example `C:\Users\Huawei\FAIS-Government-Agent\venv\Scripts\python.exe`)
-7. In **Add arguments**, type: `run_daily.py`
-8. In **Start in (optional)**, enter your project folder path, for example:
-   `C:\Users\Huawei\FAIS-Government-Agent`
-   (this step matters - without it, the script won't find its files)
-9. Click **Next**, review the summary, then **Finish**.
-10. To test it immediately: find the task in the Task Scheduler Library,
-    right-click it, and choose **Run**. Then check `logs\daily_run.log`
-    (see below) to confirm it worked.
+2. In the right-hand panel, click **Create Task...** (not "Create Basic
+   Task" this time - the basic wizard doesn't expose the "run whether
+   logged on or not" or retry options below).
+3. **General tab**: name it `FAIS Daily Tender Report`. Select **Run
+   whether user is logged on or not**, and tick **Do not store password**
+   (this is the no-password S4U logon the setup script also uses).
+4. **Triggers tab**: click **New...**, choose **Daily**, set the start
+   time to **9:00:00 AM**, click **OK**.
+5. **Actions tab**: click **New...**, choose **Start a program**.
+   - **Program/script**: browse to and select
+     `<project folder>\venv\Scripts\python.exe`
+     (for example `C:\Users\Huawei\FAIS-Government-Agent\venv\Scripts\python.exe`)
+   - **Add arguments**: `run_daily.py`
+   - **Start in**: your project folder, for example
+     `C:\Users\Huawei\FAIS-Government-Agent`
+     (this step matters - without it, the script won't find its files)
+   - Click **OK**.
+6. **Conditions tab**: tick **Wake the computer to run this task**.
+7. **Settings tab**: tick **If the task fails, restart every:** and set it
+   to **5 minutes**, with **Attempt to restart up to:** **3 times**. Also
+   tick **Run task as soon as possible after a scheduled start is
+   missed**.
+8. Click **OK**, then **Finish**.
+9. To test it immediately: find the task in the Task Scheduler Library,
+   right-click it, and choose **Run**. Then check `logs\daily_run.log`
+   (see below) and your Telegram chat (see "Task status notifications"
+   below) to confirm it worked.
 
 ### Checking the logs
 
@@ -785,14 +828,39 @@ Each line is timestamped and shows the stage the pipeline was in
 the Telegram notification) so you can see exactly how far a run got and
 whether it succeeded.
 
+### Task status notifications (Telegram)
+
+Separately from the daily digest's tender content (Top Opportunities,
+Manual Review, etc. - see "Telegram notifications" above), `run_daily.py`
+always sends one short Telegram message about the **scheduled task's own
+outcome**:
+
+- ✅ **FAIS Daily Task - SUCCESS** - the pipeline ran end-to-end and
+  today's report/digest were sent.
+- ❌ **FAIS Daily Task - FAILED** - the pipeline hit an unhandled error,
+  with the error message and a reminder that Task Scheduler will retry in
+  5 minutes.
+
+This exists to cover a gap the content digest can't: if the pipeline
+crashes early (e.g. a tender site is unreachable, before any report or
+digest is ever built), the digest is never sent at all - without this
+separate notice, a totally failed 9am run would be silent. It's sent by
+`src/fais_agent/notifier/service.py`'s `send_pipeline_status_notification()`,
+gated by the same `config/notifications.yaml` / `.env` Telegram setup as
+everything else, and - like every other Telegram send in this project -
+a failure to deliver it is caught and logged, never crashes the run.
+
 ### If Telegram fails
 
-Sending the Telegram notification is always the *last* step, and a failure
-there (wrong credentials, Telegram unreachable, rate-limited, etc.) is
-caught and logged as a warning - it can **never** stop the executive report
-from being generated and saved. Check the log for a line like
-`Telegram notification not sent: ...` to see why, without losing that
-day's report.
+Sending the Telegram digest/notifications is never allowed to break the
+pipeline. A failure (wrong credentials, Telegram unreachable,
+rate-limited, etc.) is caught and logged as a warning - it can **never**
+stop the executive report from being generated and saved. Check the log
+for a line like `Telegram notification not sent: ...` to see why, without
+losing that day's report. Note this is different from the task status
+notification above: if Telegram itself is down, you won't get a "FAILED"
+message either (there's nothing to deliver it with) - `logs\daily_run.log`
+is always the ultimate source of truth for what happened.
 
 ## Running tests
 
@@ -829,6 +897,7 @@ This project is being built phase by phase. Current status:
 - [x] Expanded event/exhibition/AV/branding keyword library (`config/tender_keywords.yaml`, 71 keywords across 11 MOF codes)
 - [x] Stricter relevance tiering for Manual Review (`matcher/relevance.py`) - negative-keyword veto (word-boundary-aware), Tier A-D classification, only Tier A/B reach Manual Review or the Telegram digest, `reason` field on every dossier
 - [x] Government Business Development scoring redesign - 7-factor formula (Exact MOF Match 30%, Business Capability Match 25%, Tender Scope Understanding 20%, Agency History 10%, Tender Size 5%, Competition Level 5%, Submission Urgency 5%), exact-MOF-match score floor, Must Bid/Highly Recommended/Worth Reviewing/Low Priority/Ignore tiers, per-tender Positive Reasons/Negative Risks/Competitors note, and a decisive "Would I bid? YES/NO" Executive Verdict on every report
+- [x] Production-grade scheduled task (`scripts/setup_scheduled_task.ps1`) - runs whether logged in or not (S4U logon, no stored password), wakes the computer if asleep, retries automatically 5 minutes after a failed run (up to 3 times), and `run_daily.py` sends a dedicated Telegram SUCCESS/FAILED notice every run (separate from the daily digest's tender content) so a total pipeline crash is never silent
 - [ ] Award Result Agent (Module 1) - NOT built yet. `src/fais_agent/awards/` currently only reads `data/awards/awards.json` (empty until this module ships); searching public sources for award result pages, capturing winner/amount/date, and linking back to prior tenders is still to do.
 - [ ] Competitor Intelligence Agent (Module 2) - NOT built yet, depends on Module 1's award data.
 - [ ] Proposal Draft Agent (Module 3) - NOT built yet.

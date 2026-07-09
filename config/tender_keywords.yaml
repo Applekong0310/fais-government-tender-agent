@@ -4,6 +4,12 @@
 # These were generated directly from the capability/MOF code descriptions you
 # provided - they are a STARTING POINT, not a guess at unknown information.
 # Review and expand this list once you start seeing real tender wording.
+#
+# Expanded with a broader event/exhibition/AV/branding keyword library
+# (2026-07-09) - every new term maps onto a MOF code we already hold
+# (config/mof_codes.yaml) and a capability we already claim
+# (config/capabilities.yaml); nothing new was invented here, only more
+# real-world phrasings of the same registered services.
 
 mof_code_keywords:
   "221305":
@@ -13,9 +19,39 @@ mof_code_keywords:
     - festival setup
     - event setup
     - booth setup
+    - event management
+    - roadshow
+    - exhibition
+    - booth
+    - exhibition booth
+    - festival
+    - stage
+    - carnival
+    - mice
+    - product launch
+    - government event
+    - university event
+    - tourism
+    - campaign
+    - activation
+    - production
+    - fabrication
+    - event equipment
+    - event services
+    - promotional event
+    - conference
+    - seminar
+    - workshop
+    - protocol
+    - vip
+    - hospitality
+    - registration
+    - usher
   "221304":
     - audio visual
     - av equipment
+    - av
+    - led screen
   "221303":
     - photography
     - photographer
@@ -23,6 +59,7 @@ mof_code_keywords:
     - videography
     - video recording
     - recording
+    - live streaming
   "221511":
     - pa system
     - sound system
@@ -30,8 +67,13 @@ mof_code_keywords:
   "221501":
     - furniture rental
     - equipment rental
+    - rental
+    - canopy
+    - tent
   "221401":
     - interior decoration
+    - decoration
+    - backdrop
   "221402":
     - road decoration
     - area decoration
@@ -40,10 +82,15 @@ mof_code_keywords:
     - souvenir
     - gifts
     - corporate gifts
+    - gift
   "010401":
     - signboard
     - signage
     - branding accessories
+    - branding
+    - printing
   "222009":
     - advertising media
     - advertisement
+    - marketing
+    - advertising

@@ -1,5 +1,4 @@
 from datetime import date
-from pathlib import Path
 
 from fais_agent.awards.models import AwardResult
 from fais_agent.manual_review.models import (
@@ -10,9 +9,8 @@ from fais_agent.manual_review.models import (
 )
 from fais_agent.notifier.formatter import (
     HIGH_PRIORITY_MIN_SCORE,
-    TOP_MANUAL_REVIEW_LIMIT,
+    build_daily_digest_messages,
     build_manual_review_alert_message,
-    build_summary_message,
     build_test_message,
 )
 from fais_agent.scorer.models import OpportunityScore
@@ -116,7 +114,7 @@ def _award(**overrides):
     return AwardResult(**defaults)
 
 
-def _build_message(**overrides):
+def _build_messages(**overrides) -> list[str]:
     defaults = dict(
         report_date=TODAY,
         total_scanned=10,
@@ -129,10 +127,16 @@ def _build_message(**overrides):
         top_scores=[],
         top_readiness=[],
         recent_awards=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
     )
     defaults.update(overrides)
-    return build_summary_message(**defaults)
+    return build_daily_digest_messages(**defaults)
+
+
+def _build_message(**overrides) -> str:
+    """Convenience for tests that don't care about message boundaries -
+    joins every message into one string to search across.
+    """
+    return "\n\n".join(_build_messages(**overrides))
 
 
 def test_message_includes_date_and_summary_counts():
@@ -144,7 +148,6 @@ def test_message_includes_date_and_summary_counts():
         ignored_count=75,
         high_priority_count=2,
         manual_review_dossiers=[_dossier(f"a:{i}") for i in range(20)],
-        report_path=Path("reports") / "2026-07-09-executive-report.md",
     )
 
     assert "📅 Date\n09 July 2026" in message
@@ -154,7 +157,15 @@ def test_message_includes_date_and_summary_counts():
     assert "- Total AI estimated matches: 2" in message
     assert "- Total manual review: 20" in message
     assert "- Total ignored: 75" in message
-    assert "reports\\2026-07-09-executive-report.md" in message or "reports/2026-07-09-executive-report.md" in message
+
+
+def test_no_local_file_path_anywhere_in_the_digest():
+    """The digest must never include a local path (e.g. C:\\Users\\...) -
+    the full report is sent separately as PDF/Excel document attachments.
+    """
+    message = _build_message(manual_review_dossiers=[_dossier(f"a:{i}") for i in range(20)])
+    assert "Full report" not in message
+    assert "C:\\" not in message
 
 
 def test_top_opportunities_section_shows_all_required_fields():
@@ -222,7 +233,7 @@ def test_manual_review_section_shows_all_required_fields_per_tender():
 
     message = _build_message(manual_review_dossiers=[dossier])
 
-    assert "⭐ Top 5 Manual Review" in message
+    assert "⭐ Manual Review" in message
     assert "TENDER FOR STAGE SETUP SERVICES" in message
     assert "Agency: Jabatan Belia dan Sukan" in message
     assert "Source: ePerolehan" in message
@@ -266,7 +277,15 @@ def test_manual_review_section_ranks_by_ai_score_not_input_order():
     assert message.index("High Score Tender") < message.index("Low Score Tender")
 
 
-def test_manual_review_section_caps_at_five_and_shows_overflow_message():
+def test_manual_review_section_handles_no_tenders():
+    message = _build_message()
+    assert "No tenders need manual review today." in message
+
+
+def test_manual_review_never_capped_when_more_than_five():
+    """The digest must include EVERY manual review tender, never just a
+    top-5 with an "...and X more" summary line.
+    """
     dossiers = [
         _dossier(f"t:{i}", title=f"Manual Review Tender {i}", winning_probability=100 - i)
         for i in range(8)
@@ -274,24 +293,83 @@ def test_manual_review_section_caps_at_five_and_shows_overflow_message():
 
     message = _build_message(manual_review_dossiers=dossiers)
 
-    for i in range(TOP_MANUAL_REVIEW_LIMIT):
+    for i in range(8):
         assert f"Manual Review Tender {i}" in message
-    for i in range(TOP_MANUAL_REVIEW_LIMIT, 8):
-        assert f"Manual Review Tender {i}" not in message
-
-    assert "...and 3 more Manual Review tenders." in message
-    assert "See today's Executive Report for the full list." in message
-
-
-def test_manual_review_section_no_overflow_message_when_five_or_fewer():
-    dossiers = [_dossier(f"t:{i}", title=f"Manual Review Tender {i}") for i in range(3)]
-    message = _build_message(manual_review_dossiers=dossiers)
     assert "more Manual Review tenders" not in message
 
 
-def test_manual_review_section_handles_no_tenders():
-    message = _build_message()
-    assert "No tenders need manual review today." in message
+def test_single_message_when_five_or_fewer_manual_review_tenders():
+    dossiers = [_dossier(f"t:{i}", title=f"Manual Review Tender {i}") for i in range(5)]
+    messages = _build_messages(manual_review_dossiers=dossiers)
+
+    assert len(messages) == 1
+    assert "⭐ Manual Review\n" in messages[0]  # no "1-5" range label needed
+    for i in range(5):
+        assert f"Manual Review Tender {i}" in messages[0]
+
+
+def test_splits_into_two_messages_for_six_to_ten_manual_review_tenders():
+    dossiers = [
+        _dossier(f"t:{i}", title=f"Manual Review Tender {i}", winning_probability=100 - i)
+        for i in range(8)
+    ]
+    messages = _build_messages(manual_review_dossiers=dossiers)
+
+    assert len(messages) == 2
+    assert "⭐ Manual Review 1-5" in messages[0]
+    for i in range(5):
+        assert f"Manual Review Tender {i}" in messages[0]
+    assert "⭐ Manual Review 6-10" in messages[1]
+    for i in range(5, 8):
+        assert f"Manual Review Tender {i}" in messages[1]
+
+
+def test_splits_into_three_messages_for_eleven_to_fifteen_manual_review_tenders():
+    dossiers = [
+        _dossier(f"t:{i}", title=f"Manual Review Tender {i}", winning_probability=100 - i)
+        for i in range(13)
+    ]
+    messages = _build_messages(manual_review_dossiers=dossiers)
+
+    assert len(messages) == 3
+    assert "⭐ Manual Review 11-15" in messages[2]
+    for i in range(10, 13):
+        assert f"Manual Review Tender {i}" in messages[2]
+
+
+def test_splits_into_four_messages_with_remaining_tenders_in_message_four():
+    dossiers = [
+        _dossier(f"t:{i}", title=f"Manual Review Tender {i}", winning_probability=100 - i)
+        for i in range(23)
+    ]
+    messages = _build_messages(manual_review_dossiers=dossiers)
+
+    assert len(messages) == 4
+    assert "⭐ Manual Review (Remaining)" in messages[3]
+    for i in range(15, 23):
+        assert f"Manual Review Tender {i}" in messages[3]
+    # all 23 appear at least once (the AI Advice trailing section may
+    # separately name the single best one again - that's expected, not a
+    # duplicate listing) - nowhere is anything silently summarized away
+    joined = "\n\n".join(messages)
+    for i in range(23):
+        assert f"Manual Review Tender {i}" in joined
+
+
+def test_trailing_sections_attach_to_the_last_message_only():
+    dossiers = [
+        _dossier(f"t:{i}", title=f"Manual Review Tender {i}", winning_probability=100 - i)
+        for i in range(8)
+    ]
+    messages = _build_messages(manual_review_dossiers=dossiers)
+
+    assert len(messages) == 2
+    assert "🏆 Recent Award Intelligence" not in messages[0]
+    assert "📋 Proposal Readiness" not in messages[0]
+    assert "🧠 AI Executive Advice" not in messages[0]
+    assert "🏆 Recent Award Intelligence" in messages[1]
+    assert "📋 Proposal Readiness" in messages[1]
+    assert "🧠 AI Executive Advice" in messages[1]
 
 
 def test_award_intelligence_shows_no_data_message_when_empty():

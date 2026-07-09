@@ -5,6 +5,7 @@ from fais_agent.notifier.telegram_client import (
     TelegramAPIError,
     get_chat,
     get_me,
+    send_telegram_document,
     send_telegram_message,
 )
 
@@ -120,3 +121,53 @@ def test_non_json_response_raises_telegram_api_error(monkeypatch):
 
     with pytest.raises(requests.HTTPError):
         get_me("BOTTOKEN")
+
+
+def test_send_telegram_document_posts_multipart_with_file_and_caption(tmp_path, monkeypatch):
+    file_path = tmp_path / "report.pdf"
+    file_path.write_bytes(b"%PDF-1.4 fake content")
+
+    captured = {}
+
+    def fake_post(url, data, files, timeout):
+        captured["url"] = url
+        captured["data"] = data
+        captured["files"] = files
+        captured["timeout"] = timeout
+        return _ok({"message_id": 42})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    result = send_telegram_document("BOTTOKEN", "12345", file_path, caption="Executive Report (PDF)")
+
+    assert captured["url"] == "https://api.telegram.org/botBOTTOKEN/sendDocument"
+    assert captured["data"] == {"chat_id": "12345", "caption": "Executive Report (PDF)"}
+    assert captured["files"]["document"][0] == "report.pdf"
+    assert result == {"message_id": 42}
+
+
+def test_send_telegram_document_without_caption_omits_it(tmp_path, monkeypatch):
+    file_path = tmp_path / "report.xlsx"
+    file_path.write_bytes(b"fake xlsx content")
+
+    captured = {}
+
+    def fake_post(url, data, files, timeout):
+        captured["data"] = data
+        return _ok({"message_id": 1})
+
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    send_telegram_document("BOTTOKEN", "12345", file_path)
+
+    assert captured["data"] == {"chat_id": "12345"}
+
+
+def test_send_telegram_document_raises_telegram_api_error_with_description(tmp_path, monkeypatch):
+    file_path = tmp_path / "report.pdf"
+    file_path.write_bytes(b"fake")
+
+    monkeypatch.setattr(requests, "post", lambda *a, **k: _error("Bad Request: file too large"))
+
+    with pytest.raises(TelegramAPIError, match="file too large"):
+        send_telegram_document("BOTTOKEN", "12345", file_path)

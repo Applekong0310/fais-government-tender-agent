@@ -34,6 +34,8 @@ from ..scorer.engine import score_opportunity
 from ..scorer.models import OpportunityScore
 from ..scorer.service import score_matches
 from .engine import HIGH_PRIORITY_MIN_SCORE, render_report
+from .excel_export import render_report_to_excel
+from .pdf_export import render_report_to_pdf
 
 # How many of the best-scoring opportunities get full Proposal Readiness
 # detail in the Telegram digest - readiness is estimated from title/agency
@@ -192,12 +194,35 @@ def generate_daily_report(
     output_path.write_text(report_text, encoding="utf-8")
     logger.info("Executive report written to %s", output_path)
 
+    # PDF/Excel are sent to Telegram as document attachments INSTEAD of a
+    # local file path as text (a "C:\Users\..." path is meaningless, and
+    # reveals local machine details, to anyone reading it in Telegram).
+    # Generation failures must never break the report itself, so a broken
+    # renderer just means those two attachments are skipped, not a crash.
+    pdf_path: Path | None = None
+    try:
+        pdf_path = render_report_to_pdf(
+            report_text, output_dir / f"{today.isoformat()}-executive-report.pdf"
+        )
+        logger.info("Executive report PDF written to %s", pdf_path)
+    except Exception as exc:  # noqa: BLE001 - a broken PDF render must never fail the report
+        logger.warning("Rendering the report to PDF failed: %s", exc)
+
+    excel_path: Path | None = None
+    try:
+        excel_path = render_report_to_excel(
+            scores, manual_review_dossiers, output_dir / f"{today.isoformat()}-executive-report.xlsx"
+        )
+        logger.info("Executive report Excel written to %s", excel_path)
+    except Exception as exc:  # noqa: BLE001 - a broken Excel render must never fail the report
+        logger.warning("Rendering the report to Excel failed: %s", exc)
+
     high_priority_count = len([s for s in scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE])
     top_scores = scores[:TOP_OPPORTUNITIES_READINESS_LIMIT]
     top_readiness = _build_opportunity_readiness(top_scores, knowledge_base)
     recent_awards = load_awards(awards_path)
     try:
-        notification_result = send_daily_report_notification(
+        notification_results = send_daily_report_notification(
             report_date=today,
             total_scanned=len(listings),
             matched_count=len(scores),
@@ -209,14 +234,16 @@ def generate_daily_report(
             top_scores=top_scores,
             top_readiness=top_readiness,
             recent_awards=recent_awards,
-            report_path=output_path,
+            report_pdf_path=pdf_path,
+            report_excel_path=excel_path,
             config_path=telegram_config_path,
             env_path=telegram_env_path,
         )
-        if notification_result.sent:
-            logger.info("Telegram notification sent.")
-        else:
-            logger.warning("Telegram notification not sent: %s", notification_result.reason)
+        sent_count = sum(1 for r in notification_results if r.sent)
+        logger.info("%d/%d Telegram digest message(s)/attachment(s) sent.", sent_count, len(notification_results))
+        for result in notification_results:
+            if not result.sent:
+                logger.warning("Telegram send failed: %s", result.reason)
     except Exception as exc:  # noqa: BLE001 - a notification problem must never fail the report
         logger.warning("Telegram notification raised an unexpected error: %s", exc)
 

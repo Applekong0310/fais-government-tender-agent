@@ -15,10 +15,10 @@ from ..scorer.models import OpportunityScore
 from .config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH, load_telegram_config
 from .formatter import (
     MANUAL_REVIEW_ALERT_MIN_SCORE,
+    build_daily_digest_messages,
     build_manual_review_alert_message,
-    build_summary_message,
 )
-from .telegram_client import send_telegram_message
+from .telegram_client import send_telegram_document, send_telegram_message
 
 # Telegram hard-rejects any single message over 4096 characters. The daily
 # digest (Date/Summary/Top 5 Opportunities/Top 5 Manual Review/Award
@@ -103,6 +103,32 @@ def _send_text(text: str, config_path: Path, env_path: Path) -> NotificationResu
         return NotificationResult(sent=False, reason=f"Telegram notification failed: {exc}")
 
 
+def _send_document(
+    file_path: Path, config_path: Path, env_path: Path, caption: str | None = None
+) -> NotificationResult:
+    try:
+        telegram_config = load_telegram_config(config_path, env_path)
+
+        if not telegram_config.enabled:
+            return NotificationResult(
+                sent=False,
+                reason="Telegram notifications are disabled (config/notifications.yaml).",
+            )
+        if not telegram_config.bot_token or not telegram_config.chat_id:
+            return NotificationResult(
+                sent=False,
+                reason="Telegram is enabled but TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID are missing from .env.",
+            )
+
+        send_telegram_document(
+            telegram_config.bot_token, telegram_config.chat_id, file_path, caption=caption
+        )
+        return NotificationResult(sent=True, reason="Sent.")
+
+    except Exception as exc:  # noqa: BLE001 - a failed notification must never crash the pipeline
+        return NotificationResult(sent=False, reason=f"Telegram document send failed: {exc}")
+
+
 def send_daily_report_notification(
     report_date: date,
     total_scanned: int,
@@ -115,11 +141,24 @@ def send_daily_report_notification(
     top_scores: list[OpportunityScore],
     top_readiness: list[TenderReadiness],
     recent_awards: list[AwardResult],
-    report_path: Path,
+    report_pdf_path: Path | None = None,
+    report_excel_path: Path | None = None,
     config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
     env_path: Path = DEFAULT_ENV_PATH,
-) -> NotificationResult:
-    message = build_summary_message(
+) -> list[NotificationResult]:
+    """Sends the full daily digest as one or more Telegram messages (see
+    build_daily_digest_messages - every Manual Review tender is included,
+    batched across messages rather than capped), then attaches the full
+    Executive Report as a PDF document (and an Excel workbook, if one was
+    generated) instead of ever sending a local file path as text - a path
+    like "C:\\Users\\..." is meaningless, and exposes local machine
+    details, to anyone reading it in Telegram.
+
+    Returns one NotificationResult per message/document sent, in order, so
+    callers can tell exactly which part (if any) failed. An empty
+    report_pdf_path/report_excel_path is simply skipped, not an error.
+    """
+    messages = build_daily_digest_messages(
         report_date=report_date,
         total_scanned=total_scanned,
         matched_count=matched_count,
@@ -131,9 +170,24 @@ def send_daily_report_notification(
         top_scores=top_scores,
         top_readiness=top_readiness,
         recent_awards=recent_awards,
-        report_path=report_path,
     )
-    return _send_text(message, config_path, env_path)
+
+    results = [_send_text(message, config_path, env_path) for message in messages]
+
+    if report_pdf_path is not None and report_pdf_path.exists():
+        results.append(
+            _send_document(
+                report_pdf_path, config_path, env_path, caption="Executive Report (PDF)"
+            )
+        )
+    if report_excel_path is not None and report_excel_path.exists():
+        results.append(
+            _send_document(
+                report_excel_path, config_path, env_path, caption="Executive Report (Excel)"
+            )
+        )
+
+    return results
 
 
 def send_manual_review_alert(

@@ -119,6 +119,7 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
 
     def fake_notify(**kwargs):
         captured.update(kwargs)
+        return []
 
     monkeypatch.setattr(service, "send_daily_report_notification", fake_notify)
 
@@ -148,7 +149,14 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
         assert dossier.recommended_action is not None
     assert len(captured["top_scores"]) == 1
     assert captured["top_scores"][0].title == "TENDER FOR STAGE SETUP SERVICES"
-    assert captured["report_path"] == output_path
+
+    # no local file path is ever sent as text - the report goes out as a
+    # real PDF (and Excel) document attachment instead
+    assert "report_path" not in captured
+    assert captured["report_pdf_path"] == output_path.with_suffix(".pdf")
+    assert captured["report_pdf_path"].exists()
+    assert captured["report_excel_path"] == output_path.with_suffix(".xlsx")
+    assert captured["report_excel_path"].exists()
 
     expected_high_priority = int(
         captured["top_scores"][0].opportunity_score >= HIGH_PRIORITY_MIN_SCORE
@@ -366,3 +374,89 @@ def test_generate_daily_report_survives_notification_error(tmp_path, monkeypatch
     assert output_path.exists()
     messages = " | ".join(record.message for record in caplog.records)
     assert "Telegram notification raised an unexpected error" in messages
+
+
+def test_generate_daily_report_survives_pdf_render_failure(tmp_path, monkeypatch, caplog):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    def broken_pdf(report_text, output_path):
+        raise RuntimeError("fpdf2 exploded")
+
+    monkeypatch.setattr(service, "render_report_to_pdf", broken_pdf)
+
+    captured = {}
+    monkeypatch.setattr(
+        service, "send_daily_report_notification",
+        lambda **kwargs: (captured.update(kwargs), [])[1],
+    )
+
+    with caplog.at_level(logging.WARNING, logger="fais_agent.reporter.service"):
+        output_path = service.generate_daily_report(
+            today=date(2026, 7, 9),
+            output_dir=tmp_path / "reports",
+            raw_data_dir=tmp_path / "raw",
+            download_metadata_dir=tmp_path / "downloads",
+            matched_tenders_path=tmp_path / "matched_tenders.json",
+            scored_opportunities_path=tmp_path / "scored_opportunities.json",
+            telegram_config_path=tmp_path / "notifications.yaml",
+            telegram_env_path=tmp_path / ".env",
+            manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+            manual_review_analyses_dir=tmp_path / "document_analyses",
+            uploads_dir=tmp_path / "uploads",
+        )
+
+    assert output_path.exists()  # the .md report still gets written
+    assert captured["report_pdf_path"] is None  # skipped, not a broken path
+    assert captured["report_excel_path"] is not None  # Excel still generated fine
+    messages = " | ".join(record.message for record in caplog.records)
+    assert "Rendering the report to PDF failed" in messages
+
+
+def test_generate_daily_report_survives_excel_render_failure(tmp_path, monkeypatch, caplog):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    def broken_excel(scores, manual_review_dossiers, output_path):
+        raise RuntimeError("openpyxl exploded")
+
+    monkeypatch.setattr(service, "render_report_to_excel", broken_excel)
+
+    captured = {}
+    monkeypatch.setattr(
+        service, "send_daily_report_notification",
+        lambda **kwargs: (captured.update(kwargs), [])[1],
+    )
+
+    with caplog.at_level(logging.WARNING, logger="fais_agent.reporter.service"):
+        output_path = service.generate_daily_report(
+            today=date(2026, 7, 9),
+            output_dir=tmp_path / "reports",
+            raw_data_dir=tmp_path / "raw",
+            download_metadata_dir=tmp_path / "downloads",
+            matched_tenders_path=tmp_path / "matched_tenders.json",
+            scored_opportunities_path=tmp_path / "scored_opportunities.json",
+            telegram_config_path=tmp_path / "notifications.yaml",
+            telegram_env_path=tmp_path / ".env",
+            manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+            manual_review_analyses_dir=tmp_path / "document_analyses",
+            uploads_dir=tmp_path / "uploads",
+        )
+
+    assert output_path.exists()  # the .md report still gets written
+    assert captured["report_pdf_path"] is not None  # PDF still generated fine
+    assert captured["report_excel_path"] is None  # skipped, not a broken path
+    messages = " | ".join(record.message for record in caplog.records)
+    assert "Rendering the report to Excel failed" in messages

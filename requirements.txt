@@ -4,3 +4,5 @@ requests
 beautifulsoup4
 pypdf
 python-dotenv
+fpdf2
+openpyxl

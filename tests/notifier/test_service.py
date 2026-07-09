@@ -1,5 +1,4 @@
 from datetime import date
-from pathlib import Path
 
 import requests
 
@@ -69,8 +68,8 @@ def _write_config(tmp_path, enabled: bool):
     return config_path
 
 
-def _call(tmp_path, config_path, env_path):
-    return service.send_daily_report_notification(
+def _call(tmp_path, config_path, env_path, **overrides):
+    defaults = dict(
         report_date=TODAY,
         total_scanned=10,
         matched_count=2,
@@ -82,10 +81,11 @@ def _call(tmp_path, config_path, env_path):
         top_scores=[],
         top_readiness=[],
         recent_awards=[],
-        report_path=Path("reports/2026-07-09-executive-report.md"),
         config_path=config_path,
         env_path=env_path,
     )
+    defaults.update(overrides)
+    return service.send_daily_report_notification(**defaults)
 
 
 def test_disabled_config_does_not_send(tmp_path, monkeypatch):
@@ -94,10 +94,11 @@ def test_disabled_config_does_not_send(tmp_path, monkeypatch):
     ))
     config_path = _write_config(tmp_path, enabled=False)
 
-    result = _call(tmp_path, config_path, tmp_path / "no.env")
+    results = _call(tmp_path, config_path, tmp_path / "no.env")
 
-    assert result.sent is False
-    assert "disabled" in result.reason.lower()
+    assert len(results) == 1
+    assert results[0].sent is False
+    assert "disabled" in results[0].reason.lower()
 
 
 def test_enabled_but_missing_secrets_does_not_send(tmp_path, monkeypatch):
@@ -108,10 +109,11 @@ def test_enabled_but_missing_secrets_does_not_send(tmp_path, monkeypatch):
     ))
     config_path = _write_config(tmp_path, enabled=True)
 
-    result = _call(tmp_path, config_path, tmp_path / "no.env")
+    results = _call(tmp_path, config_path, tmp_path / "no.env")
 
-    assert result.sent is False
-    assert "missing" in result.reason.lower()
+    assert len(results) == 1
+    assert results[0].sent is False
+    assert "missing" in results[0].reason.lower()
 
 
 def test_enabled_and_configured_sends_message(tmp_path, monkeypatch):
@@ -128,12 +130,26 @@ def test_enabled_and_configured_sends_message(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "send_telegram_message", fake_send)
 
-    result = _call(tmp_path, config_path, env_path)
+    results = _call(tmp_path, config_path, env_path)
 
-    assert result.sent is True
+    assert len(results) == 1
+    assert results[0].sent is True
     assert captured["bot_token"] == "abc"
     assert captured["chat_id"] == "123"
     assert "Total tenders scanned: 10" in captured["text"]
+
+
+def test_no_local_file_path_param_accepted_anymore(tmp_path, monkeypatch):
+    """send_daily_report_notification no longer takes report_path - the
+    report is sent as a PDF/Excel attachment instead (report_pdf_path/
+    report_excel_path), never as a local path in the message text.
+    """
+    import inspect
+
+    params = inspect.signature(service.send_daily_report_notification).parameters
+    assert "report_path" not in params
+    assert "report_pdf_path" in params
+    assert "report_excel_path" in params
 
 
 def test_telegram_failure_is_caught_and_does_not_raise(tmp_path, monkeypatch):
@@ -146,10 +162,60 @@ def test_telegram_failure_is_caught_and_does_not_raise(tmp_path, monkeypatch):
 
     monkeypatch.setattr(service, "send_telegram_message", failing_send)
 
-    result = _call(tmp_path, config_path, env_path)
+    results = _call(tmp_path, config_path, env_path)
 
-    assert result.sent is False
-    assert "simulated network failure" in result.reason
+    assert len(results) == 1
+    assert results[0].sent is False
+    assert "simulated network failure" in results[0].reason
+
+
+def test_attaches_pdf_and_excel_when_paths_given(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    monkeypatch.setattr(service, "send_telegram_message", lambda bt, cid, text: None)
+
+    sent_documents = []
+    monkeypatch.setattr(
+        service, "send_telegram_document",
+        lambda bt, cid, path, caption=None: sent_documents.append((path, caption)),
+    )
+
+    pdf_path = tmp_path / "report.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4 fake")
+    excel_path = tmp_path / "report.xlsx"
+    excel_path.write_bytes(b"fake xlsx")
+
+    results = _call(
+        tmp_path, config_path, env_path, report_pdf_path=pdf_path, report_excel_path=excel_path
+    )
+
+    assert len(results) == 3  # 1 digest message + PDF + Excel
+    assert all(r.sent for r in results)
+    assert len(sent_documents) == 2
+    assert sent_documents[0] == (pdf_path, "Executive Report (PDF)")
+    assert sent_documents[1] == (excel_path, "Executive Report (Excel)")
+
+
+def test_skips_missing_pdf_or_excel_paths(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    monkeypatch.setattr(service, "send_telegram_message", lambda bt, cid, text: None)
+    monkeypatch.setattr(
+        service, "send_telegram_document",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not be called")),
+    )
+
+    # neither file actually exists on disk
+    results = _call(
+        tmp_path, config_path, env_path,
+        report_pdf_path=tmp_path / "missing.pdf", report_excel_path=None,
+    )
+
+    assert len(results) == 1  # just the digest message
 
 
 def test_send_manual_review_alert_sends_formatted_message(tmp_path, monkeypatch):

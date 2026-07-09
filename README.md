@@ -495,13 +495,17 @@ not just when something noteworthy happened.
 - **⭐ Top 5 Opportunities** - Agency, Tender Title, Source Website, Closing
   Date, Opportunity Score, Matching MOF, AI Recommendation, for the best 5
   matched tenders.
-- **⭐ Top 5 Manual Review** - Agency, Tender Title, Source Website,
-  Estimated Match %, Estimated MOF, Estimated Capabilities, Closing Date,
-  Documents Likely Required, Recommended Action, ranked by the same AI
-  scoring engine as everything else (Phase 6's `opportunity_score`, carried
-  onto each dossier). To avoid spamming Telegram with a wall of text,
-  anything beyond the top 5 collapses into one line - `...and X more Manual
-  Review tenders. See today's Executive Report for the full list.`
+- **⭐ Manual Review** - Agency, Tender Title, Source Website, Estimated
+  Match %, Estimated MOF, Estimated Capabilities, Closing Date, Documents
+  Likely Required, Recommended Action, ranked by the same AI scoring engine
+  as everything else (Phase 6's `opportunity_score`, carried onto each
+  dossier). **Every Manual Review tender is included - never capped or
+  summarized away.** Once there are more than 5, they split across
+  additional Telegram messages instead of being truncated: message 1
+  carries Summary + Top 5 Opportunities + Manual Review 1-5, then each
+  subsequent message carries the next batch (6-10, 11-15), with anything
+  beyond 15 folded into one final "Remaining" message. A day with 5 or
+  fewer Manual Review tenders still fits in a single message.
 - **🏆 Recent Award Intelligence** - Winner, Award Value, Agency, if any
   award data is on file. **Always empty today** - the Award Result Agent
   (Module 1: searching public sources for award result pages) has not been
@@ -523,11 +527,26 @@ not just when something noteworthy happened.
   one there, so this line is usually "not enough data" rather than a
   fabricated total.
 
-**Long messages are split automatically.** With this much content, a day
-with several matched tenders routinely exceeds Telegram's hard 4096-character
-limit per message - rather than the send silently failing, `notifier/service.py`
-splits the digest into multiple sequential messages (numbered `(Part X/Y)`)
-at section boundaries.
+**Never a local file path.** No message ever contains something like
+`C:\Users\...` - that's meaningless (and reveals local machine details) to
+anyone reading it in Telegram. Instead, `generate_daily_report()` renders
+the full Executive Report to a real **PDF** (`reporter/pdf_export.py`,
+using `fpdf2` - pure Python, no system dependencies) and a companion
+**Excel workbook** (`reporter/excel_export.py`, using `openpyxl` -
+"Opportunities" and "Manual Review" sheets, useful for filtering/sorting
+that neither Markdown nor Telegram supports), both saved alongside the
+`.md` report as `reports/YYYY-MM-DD-executive-report.pdf`/`.xlsx`, and
+sends both as real Telegram document attachments after the digest
+messages. A PDF/Excel render failure never blocks the report (or the
+other file) - it's logged and that one attachment is just skipped.
+
+**Any individual message that's still too long is split automatically.**
+Even one Manual Review batch of 5 can occasionally exceed Telegram's hard
+4096-character limit on its own (very long tender titles) - rather than
+the send silently failing, `notifier/service.py` splits that specific
+message into multiple sequential parts (numbered `(Part X/Y)`) at section
+boundaries. This is a length-based safety net layered under the
+message-count batching described above, not a replacement for it.
 
 **Setup:**
 
@@ -717,7 +736,8 @@ This project is being built phase by phase. Current status:
 - [x] Scheduling/automation (`run_daily.py`, `scripts/setup_scheduled_task.ps1`, `logs/daily_run.log`) - runs the full pipeline automatically every day at 9:00 AM
 - [x] Per-tender Manual Review Telegram alerts (ranked by AI score, top 5 in the digest + immediate alerts for scores ≥ 65%)
 - [x] uploads/&lt;Agency&gt;/ auto-ingestion pipeline - drop downloaded tender documents in, processed automatically on the next run
-- [x] Full Telegram daily digest (Date, Summary counts, Top 5 Opportunities, Top 5 Manual Review, Award Intelligence, Proposal Readiness, AI Executive Advice) - long messages auto-split across multiple sends
+- [x] Full Telegram daily digest (Date, Summary counts, Top 5 Opportunities, ALL Manual Review tenders batched across multiple messages, Award Intelligence, Proposal Readiness, AI Executive Advice) - never a local file path; PDF + Excel sent as real document attachments instead
+- [x] Expanded event/exhibition/AV/branding keyword library (`config/tender_keywords.yaml`, 71 keywords across 11 MOF codes)
 - [ ] Award Result Agent (Module 1) - NOT built yet. `src/fais_agent/awards/` currently only reads `data/awards/awards.json` (empty until this module ships); searching public sources for award result pages, capturing winner/amount/date, and linking back to prior tenders is still to do.
 - [ ] Competitor Intelligence Agent (Module 2) - NOT built yet, depends on Module 1's award data.
 - [ ] Proposal Draft Agent (Module 3) - NOT built yet.

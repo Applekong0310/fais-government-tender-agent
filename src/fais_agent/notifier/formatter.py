@@ -7,7 +7,6 @@ otherwise need escaping to avoid Telegram rejecting the message.
 """
 
 from datetime import date
-from pathlib import Path
 
 from ..awards.models import AwardResult
 from ..manual_review.models import ManualReviewDossier, TenderReadiness
@@ -15,8 +14,16 @@ from ..manual_review.uploads import sanitize_agency_folder_name
 from ..scorer.models import OpportunityScore
 
 TOP_OPPORTUNITIES_LIMIT = 5
-TOP_MANUAL_REVIEW_LIMIT = 5
 TOP_AWARDS_LIMIT = 5
+
+# Every Manual Review tender is included in the digest - never capped or
+# summarized as "...and X more" - split across multiple Telegram messages
+# in batches of this size instead: message 1 carries Summary + Top 5
+# Opportunities + Manual Review 1-5, then each subsequent message carries
+# the next batch (6-10, 11-15, ...), with anything beyond 15 folded into
+# one final "remaining" message alongside Award Intelligence/Proposal
+# Readiness/AI Advice.
+MANUAL_REVIEW_BATCH_SIZE = 5
 
 # A tender is "high priority" - warranting its own Manual Review alert, and
 # a Proposal Readiness breakdown in the digest - at the same threshold
@@ -109,40 +116,27 @@ def _format_manual_review_item(index: int, dossier: ManualReviewDossier) -> str:
     )
 
 
-def _build_manual_review_section(manual_review_dossiers: list[ManualReviewDossier]) -> list[str]:
+def _rank_manual_review(manual_review_dossiers: list[ManualReviewDossier]) -> list[ManualReviewDossier]:
     """Ranks every manual-review tender by the existing AI scoring engine
     (Phase 6's opportunity_score, carried onto each dossier as
-    checklist.winning_probability) and shows only the top 5 in full detail -
-    matched tenders aren't the only thing worth a human's attention, but a
-    daily Telegram message showing all 20 manual-review tenders in full
-    would be spam. Anything beyond the top 5 gets one summary line pointing
-    at the full Executive Report instead.
+    checklist.winning_probability) - every tender appears somewhere in the
+    digest, just split across multiple messages once there are more than
+    MANUAL_REVIEW_BATCH_SIZE of them (see build_daily_digest_messages).
     """
-    lines = ["⭐ Top 5 Manual Review", ""]
-    total = len(manual_review_dossiers)
+    return sorted(manual_review_dossiers, key=lambda d: d.checklist.winning_probability, reverse=True)
 
-    if total == 0:
-        lines.append("No tenders need manual review today.")
+
+def _build_manual_review_batch_block(
+    batch: list[ManualReviewDossier], start_index: int, title: str
+) -> str:
+    if not batch:
+        return f"{title}\n\nNo tenders need manual review today."
+
+    lines = [title, ""]
+    for offset, dossier in enumerate(batch):
+        lines.append(_format_manual_review_item(start_index + offset, dossier))
         lines.append("")
-        return lines
-
-    ranked = sorted(
-        manual_review_dossiers, key=lambda d: d.checklist.winning_probability, reverse=True
-    )
-    top = ranked[:TOP_MANUAL_REVIEW_LIMIT]
-
-    for i, dossier in enumerate(top, start=1):
-        lines.append(_format_manual_review_item(i, dossier))
-        lines.append("")
-
-    remaining = total - len(top)
-    if remaining > 0:
-        lines.append(f"...and {remaining} more Manual Review tenders.")
-        lines.append("")
-        lines.append("See today's Executive Report for the full list.")
-        lines.append("")
-
-    return lines
+    return "\n".join(lines).rstrip()
 
 
 def _format_matching_mof(score: OpportunityScore) -> str:
@@ -297,7 +291,7 @@ def _build_ai_advice_section(
     return lines
 
 
-def build_summary_message(
+def build_daily_digest_messages(
     report_date: date,
     total_scanned: int,
     matched_count: int,
@@ -309,36 +303,67 @@ def build_summary_message(
     top_scores: list[OpportunityScore],
     top_readiness: list[TenderReadiness],
     recent_awards: list[AwardResult],
-    report_path: Path,
-) -> str:
-    sections = []
+) -> list[str]:
+    """Builds the daily digest as one or more Telegram messages.
 
-    sections.append(f"📅 Date\n{report_date.strftime('%d %B %Y')}")
+    No local file path is included here - the full Executive Report is
+    sent separately as a PDF (and Excel, if generated) document attachment
+    by notifier/service.py, since a local Windows path
+    ("C:\\Users\\...") is meaningless (and exposes local machine details)
+    to anyone reading it in Telegram.
 
-    sections.append(
+    Every Manual Review tender is included, never capped - see
+    MANUAL_REVIEW_BATCH_SIZE's docstring for exactly how the batching
+    works. Message count varies: 1 message if <=5 Manual Review tenders,
+    up to 4 if there are more than 15.
+    """
+    ranked_manual_review = _rank_manual_review(manual_review_dossiers)
+    total_manual_review = len(ranked_manual_review)
+
+    date_block = f"📅 Date\n{report_date.strftime('%d %B %Y')}"
+    summary_block = (
         "📊 Summary\n"
         f"- Total tenders scanned: {total_scanned}\n"
         f"- Total exact MOF matches: {exact_match_count}\n"
         f"- Total AI estimated matches: {ai_estimated_match_count}\n"
-        f"- Total manual review: {len(manual_review_dossiers)}\n"
+        f"- Total manual review: {total_manual_review}\n"
         f"- Total ignored: {ignored_count}"
     )
+    top_opportunities_block = "\n".join(_build_top_opportunities_section(top_scores)).rstrip()
 
-    sections.append("\n".join(_build_top_opportunities_section(top_scores)).rstrip())
-    sections.append("\n".join(_build_manual_review_section(manual_review_dossiers)).rstrip())
-    sections.append("\n".join(_build_award_intelligence_section(recent_awards)).rstrip())
-    sections.append(
-        "\n".join(_build_proposal_readiness_section(top_scores, top_readiness)).rstrip()
+    batch_1 = ranked_manual_review[0:5]
+    batch_2 = ranked_manual_review[5:10]
+    batch_3 = ranked_manual_review[10:15]
+    batch_4 = ranked_manual_review[15:]
+
+    batch_1_title = "⭐ Manual Review" if total_manual_review <= 5 else "⭐ Manual Review 1-5"
+    manual_review_block_1 = _build_manual_review_batch_block(batch_1, 1, batch_1_title)
+
+    messages = [
+        "\n\n".join([date_block, summary_block, top_opportunities_block, manual_review_block_1])
+    ]
+
+    if batch_2:
+        messages.append(_build_manual_review_batch_block(batch_2, 6, "⭐ Manual Review 6-10"))
+    if batch_3:
+        messages.append(_build_manual_review_batch_block(batch_3, 11, "⭐ Manual Review 11-15"))
+    if batch_4:
+        messages.append(
+            _build_manual_review_batch_block(batch_4, 16, "⭐ Manual Review (Remaining)")
+        )
+
+    trailing = "\n\n".join(
+        [
+            "\n".join(_build_award_intelligence_section(recent_awards)).rstrip(),
+            "\n".join(_build_proposal_readiness_section(top_scores, top_readiness)).rstrip(),
+            "\n".join(
+                _build_ai_advice_section(top_scores, manual_review_dossiers, ignored_count)
+            ).rstrip(),
+        ]
     )
-    sections.append(
-        "\n".join(
-            _build_ai_advice_section(top_scores, manual_review_dossiers, ignored_count)
-        ).rstrip()
-    )
+    messages[-1] = f"{messages[-1]}\n\n{trailing}"
 
-    sections.append(f"Full report: {report_path}")
-
-    return "\n\n".join(sections) + "\n"
+    return messages
 
 
 def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:

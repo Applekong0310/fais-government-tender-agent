@@ -53,19 +53,21 @@ def _listing(ref, title, mof_code=None):
     )
 
 
-def test_generate_manual_review_dossiers_covers_weak_and_zero_matches(tmp_path, monkeypatch):
-    # eperolehan ALWAYS needs manual review (per Phase 4), regardless of
-    # whether the tender text matched any of our keywords at all - this is
-    # the key difference from Phase 7's report, which only shows matched
-    # (score > 0) tenders.
+def test_generate_manual_review_dossiers_excludes_irrelevant_includes_relevant(tmp_path, monkeypatch):
+    # eperolehan ALWAYS needs manual review (per Phase 4) at the download
+    # stage, but a dossier is only actually built for tenders that clear
+    # the relevance bar (matcher.relevance.assess_relevance) for FAIS's
+    # event-services scope - a strong event-service keyword match here
+    # ("event management" + "exhibition" = 2 hits, Tier B), vs. an
+    # irrelevant medical-supply tender (negative keyword, Tier D/excluded).
     source = TenderSource(
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
 
     listings = [
-        _listing("a", "TENDER FOR STAGE SETUP SERVICES"),  # keyword hit
-        _listing("b", "IRRELEVANT MEDICAL SUPPLIES TENDER"),  # zero hits
+        _listing("a", "TENDER FOR EVENT MANAGEMENT AND EXHIBITION SERVICES"),  # Tier B
+        _listing("b", "IRRELEVANT MEDICAL SUPPLIES TENDER"),  # negative keyword -> Tier D
     ]
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: listings)
     monkeypatch.setattr(
@@ -81,18 +83,14 @@ def test_generate_manual_review_dossiers_covers_weak_and_zero_matches(tmp_path, 
         download_metadata_dir=tmp_path / "downloads",
     )
 
-    assert len(dossiers) == 2  # BOTH included, unlike the Phase 7 report
-    assert dossiers[0].tender_ref == "a"  # sorted best-probability first
-    assert dossiers[0].predicted_match_probability > dossiers[1].predicted_match_probability
-
-    # Winning Probability reuses Phase 6's real opportunity_score (keyword
-    # match + capability fit, etc.), not the title-guess predicted_match_probability
-    assert dossiers[0].checklist.winning_probability > dossiers[1].checklist.winning_probability
+    assert len(dossiers) == 1
+    assert dossiers[0].tender_ref == "a"
+    assert dossiers[0].relevance.tier == "B"
 
     saved = storage.load_dossiers(output_path)
     assert saved == dossiers
 
-    # neither title mentions CIDB/ISO/etc, so nothing is "needed" - readiness
+    # title doesn't mention CIDB/ISO/etc, so nothing is "needed" - readiness
     # is trivially satisfied even with an empty (real, default) knowledge base
     assert dossiers[0].readiness.overall_ready is True
 
@@ -102,7 +100,11 @@ def test_generate_manual_review_dossiers_flags_gap_when_evidence_missing(tmp_pat
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [_listing("a", "TENDER REQUIRES CIDB REGISTRATION")])
+    monkeypatch.setattr(
+        service,
+        "fetch_all_current_listings",
+        lambda: [_listing("a", "EVENT MANAGEMENT EXHIBITION TENDER - REQUIRES CIDB REGISTRATION")],
+    )
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_capabilities", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -118,6 +120,7 @@ def test_generate_manual_review_dossiers_flags_gap_when_evidence_missing(tmp_pat
         knowledge_dir=knowledge_dir,
     )
 
+    assert len(dossiers) == 1
     assert dossiers[0].checklist.needs_cidb is True
     assert dossiers[0].readiness.cidb_ready is False
     assert dossiers[0].readiness.overall_ready is False
@@ -129,7 +132,11 @@ def test_generate_manual_review_dossiers_ready_when_evidence_present(tmp_path, m
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [_listing("a", "TENDER REQUIRES CIDB REGISTRATION")])
+    monkeypatch.setattr(
+        service,
+        "fetch_all_current_listings",
+        lambda: [_listing("a", "EVENT MANAGEMENT EXHIBITION TENDER - REQUIRES CIDB REGISTRATION")],
+    )
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_capabilities", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -145,6 +152,7 @@ def test_generate_manual_review_dossiers_ready_when_evidence_present(tmp_path, m
         knowledge_dir=knowledge_dir,
     )
 
+    assert len(dossiers) == 1
     assert dossiers[0].readiness.cidb_ready is True
     assert dossiers[0].readiness.cidb_evidence == ["cidb_cert.pdf"]
     assert dossiers[0].readiness.overall_ready is True

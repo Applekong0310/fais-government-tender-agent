@@ -23,6 +23,7 @@ from ..matcher.models import (
     MATCH_TYPE_NO_MATCH,
     TenderMatch,
 )
+from ..matcher.relevance import assess_relevance
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..notifier.config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH
@@ -44,6 +45,11 @@ from .pdf_export import render_report_to_pdf
 # document already auto-downloaded successfully).
 TOP_OPPORTUNITIES_READINESS_LIMIT = 5
 
+# Telegram must not show tenders scoring below this unless there's an
+# exact MOF code match - matches matcher.relevance.STRONG_EVENT_THRESHOLD
+# so "a strong opportunity" means the same number everywhere in the system.
+TELEGRAM_MIN_OPPORTUNITY_SCORE = 60
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
 
@@ -63,11 +69,20 @@ def _collect_manual_review_dossiers(
     knowledge_base: CompanyKnowledgeBase,
 ) -> list[ManualReviewDossier]:
     """Builds a Manual Review AI dossier for every listing that needs manual
-    document review - not just ones that already scored a confident match,
-    since a human checking a weak-match tender by hand benefits most from a
-    probability estimate instead of silence (same reasoning as Phase 8).
+    document review AND clears the relevance bar for FAIS's event-services
+    scope (matcher.relevance.assess_relevance) - Tier A (exact MOF match)
+    or Tier B (strong event-service keyword match, no negative keyword).
+    Previously EVERY listing needing manual review got a dossier
+    regardless of relevance (Phase 8's original reasoning: "a human
+    benefits from an estimate instead of silence") - that's exactly what
+    let uniform/cleaning/security tenders with an irrelevant Kod Bidang
+    flood the Telegram digest, so Tier C/D listings are now excluded here
+    rather than surfaced and left for a human to filter out manually.
     """
     dossiers = []
+    excluded_count = 0
+    excluded_negative_keyword_count = 0
+    excluded_weak_signal_count = 0
     for listing in listings:
         source = sources_by_id.get(listing.source_id)
         if source is None:
@@ -80,6 +95,18 @@ def _collect_manual_review_dossiers(
         # than a second, separate estimate.
         match = matches_by_ref[listing.tender_ref]
         opportunity = score_opportunity(match, capabilities, keyword_map, agency_preferences)
+
+        relevance = assess_relevance(
+            listing.title, listing.agency,
+            has_exact_mof_match=match.match_type == MATCH_TYPE_EXACT_MOF_CODE,
+        )
+        if not relevance.qualifies_for_manual_review:
+            excluded_count += 1
+            if relevance.detected_negative_keywords:
+                excluded_negative_keyword_count += 1
+            else:
+                excluded_weak_signal_count += 1
+            continue
 
         dossiers.append(
             build_dossier(
@@ -96,9 +123,16 @@ def _collect_manual_review_dossiers(
                 knowledge_base=knowledge_base,
                 closing_date=opportunity.closing_date,
                 recommended_action=opportunity.recommended_action,
+                relevance=relevance,
             )
         )
     dossiers.sort(key=lambda dossier: dossier.predicted_match_probability, reverse=True)
+    if excluded_count:
+        logger.info(
+            "%d listing(s) excluded from Manual Review as not relevant to our event-services "
+            "scope (%d negative-keyword match(es), %d below the event-relevance threshold).",
+            excluded_count, excluded_negative_keyword_count, excluded_weak_signal_count,
+        )
     return dossiers
 
 
@@ -218,7 +252,15 @@ def generate_daily_report(
         logger.warning("Rendering the report to Excel failed: %s", exc)
 
     high_priority_count = len([s for s in scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE])
-    top_scores = scores[:TOP_OPPORTUNITIES_READINESS_LIMIT]
+    # Telegram must not show a weak/irrelevant-scope opportunity just
+    # because it happened to be the best available that day - only an
+    # exact MOF code match (authoritative) or a genuinely strong
+    # opportunity_score clears the bar for the digest.
+    telegram_eligible_scores = [
+        s for s in scores
+        if s.match_type == MATCH_TYPE_EXACT_MOF_CODE or s.opportunity_score >= TELEGRAM_MIN_OPPORTUNITY_SCORE
+    ]
+    top_scores = telegram_eligible_scores[:TOP_OPPORTUNITIES_READINESS_LIMIT]
     top_readiness = _build_opportunity_readiness(top_scores, knowledge_base)
     recent_awards = load_awards(awards_path)
     try:

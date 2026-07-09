@@ -69,12 +69,17 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
     top_opportunities = content.split("# Top Opportunities")[1].split("# Medium Opportunities")[0]
     assert "IRRELEVANT MEDICAL SUPPLIES TENDER" not in top_opportunities
 
-    # ePerolehan's parser always needs manual review (no automated download path) -
-    # the Manual Review AI dossier covers BOTH listings, even the zero-match one,
-    # since a human reviewing by hand benefits from a probability estimate either way.
+    # ePerolehan's parser always needs manual review (no automated download
+    # path), but a dossier is only built for tenders that clear the
+    # relevance bar (matcher.relevance.assess_relevance): "TENDER FOR
+    # STAGE SETUP SERVICES" has an exact MOF code (Tier A, always
+    # included); "IRRELEVANT MEDICAL SUPPLIES TENDER" has no MOF code and
+    # trips the "medical supply" negative keyword (Tier D, excluded) -
+    # exactly the class of irrelevant tender this relevance engine exists
+    # to keep out of the report.
     manual_review = content.split("# Manual Review Required")[1].split("# AI Recommendations")[0]
     assert "TENDER FOR STAGE SETUP SERVICES" in manual_review
-    assert "IRRELEVANT MEDICAL SUPPLIES TENDER" in manual_review
+    assert "IRRELEVANT MEDICAL SUPPLIES TENDER" not in manual_review
     assert "https://example.com" in manual_review
     assert "Estimated confidence" in manual_review
     assert "Requirements checklist" in manual_review
@@ -144,7 +149,12 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
     assert captured["report_date"] == today
     assert captured["total_scanned"] == 2
     assert captured["matched_count"] == 1
-    assert len(captured["manual_review_dossiers"]) == 2
+    # "IRRELEVANT MEDICAL SUPPLIES TENDER" trips the "medical supply"
+    # negative keyword and has no MOF code - excluded by the relevance
+    # engine, so only "TENDER FOR STAGE SETUP SERVICES" (exact MOF match,
+    # Tier A) gets a dossier.
+    assert len(captured["manual_review_dossiers"]) == 1
+    assert captured["manual_review_dossiers"][0].tender_ref == "a"
     for dossier in captured["manual_review_dossiers"]:
         assert dossier.recommended_action is not None
     assert len(captured["top_scores"]) == 1
@@ -176,6 +186,57 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
 
     # no data/awards/awards.json exists in this isolated tmp_path run
     assert captured["recent_awards"] == []
+
+
+def test_generate_daily_report_hides_weak_opportunities_from_telegram(tmp_path, monkeypatch):
+    """A keyword-only match with a weak opportunity_score (<60) must not
+    appear in Telegram's Top 5 Opportunities, even if it's the best (or
+    only) match that day - the whole point of this stricter matching pass
+    is that Telegram stops showing weak/irrelevant-scope tenders. It still
+    gets scored and saved to scored_opportunities_path for the full
+    Markdown report/Excel export, just not pushed to the Telegram digest.
+    """
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+
+    listings = [_listing("a", "TENDER FOR STAGE SETUP ONLY", mof_code=None)]
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: listings)
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {"221305": ["stage setup"]})
+
+    captured = {}
+    monkeypatch.setattr(
+        service, "send_daily_report_notification", lambda **kwargs: (captured.update(kwargs), [])[1]
+    )
+
+    scored_path = tmp_path / "scored_opportunities.json"
+    service.generate_daily_report(
+        today=date(2026, 7, 8),
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=scored_path,
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
+    )
+
+    from fais_agent.scorer import storage as scorer_storage
+
+    all_scores = scorer_storage.load_scores(scored_path)
+    assert len(all_scores) == 1
+    assert all_scores[0].opportunity_score < 60  # confirms the test setup is genuinely weak
+
+    # weak, non-exact match - excluded from what Telegram sees
+    assert captured["top_scores"] == []
 
 
 def test_generate_daily_report_computes_opportunity_readiness_from_title_text(tmp_path, monkeypatch):

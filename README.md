@@ -174,6 +174,68 @@ Run it:
 venv\Scripts\python.exe -c "from fais_agent.matcher import match_all_current_tenders; match_all_current_tenders()"
 ```
 
+**Negative-keyword veto** (`src/fais_agent/matcher/relevance.py`) - added after a
+real production false positive: the generic keyword "tent" matched as a
+naive substring inside the Malay word "ketenteraman" (public order/
+security), pulling a completely unrelated tender into the report. The
+keyword-match path (step 2 above) now rejects a tender outright - `score`
+forced to 0, `reason` explains why - if its title/agency contains a
+negative keyword (pakaian, uniform, jahit, keselamatan, pembersihan,
+mencuci, rumput, sampah, longkang, makanan mentah, bekalan makanan,
+penyelenggaraan bangunan, repair, maintenance, construction, medical
+supply, security service), regardless of any positive keyword hit. An
+exact MOF code match (step 1) is never affected - it's authoritative.
+Matching is word-boundary-aware (`\bkeyword\b`, not a bare substring
+check) specifically so this can't repeat the "tent"/"ketenteraman" mistake
+with any keyword, positive or negative.
+
+## Relevance tiering for Manual Review (stricter matching)
+
+A separate, coarser classification layered on top of the MOF-code matcher
+above, built to fix a real problem: Manual Review previously included
+*every* tender needing manual document review regardless of relevance
+(Phase 8's original design), which meant uniform, cleaning, and security
+tenders with an unrelated Kod Bidang were flooding the Telegram digest.
+`matcher.relevance.assess_relevance()` now classifies every such tender
+into one of four tiers, and only Tier A or Tier B qualify for a Manual
+Review dossier / the Telegram digest at all:
+
+- **Tier A** - exact MOF code match. Authoritative, always included, never
+  rejected by a negative keyword (though one is still recorded in the
+  reason for transparency).
+- **Tier B** - no MOF code, but a strong event-service keyword signal
+  (`event_score >= 60`) with no negative keyword. "Strong" deliberately
+  requires **more than one** keyword hit - a single generic word (e.g. a
+  bare "souvenir" tender with no other event context) only reaches 40, not
+  enough on its own to recommend a tender.
+- **Tier C** - some event signal, but below the Tier B bar - recorded for
+  transparency but does **not** automatically qualify for Manual Review.
+- **Tier D** - ignored: a negative keyword was detected, or there's no
+  event-service signal at all.
+
+Positive keywords (English + Malay variants of the same concepts): event
+management/pengurusan acara, majlis, penganjuran, exhibition/pameran,
+booth/reruai, roadshow, carnival/karnival, conference/persidangan,
+seminar, audio visual/sistem bunyi, PA system, LED screen, stage/pentas,
+backdrop, photography/fotografi, videography/rakaman video,
+souvenir/cenderamata, decoration/hiasan, tourism promotion/promosi
+pelancongan, launching/pelancaran.
+
+Each dossier's `relevance` field records the tier, `event_score`, which
+keywords matched/were detected, and a human-readable `reason` - shown in
+both the Telegram Manual Review items ("Why Included: ...") and the
+Markdown report's Manual Review section ("**Relevance:**"). Exclusions
+aren't shown in the report (that would reintroduce the noise problem this
+fixes) but are logged at INFO level with a breakdown of how many were
+negative-keyword matches vs. below-threshold.
+
+The same `>= 60 unless exact MOF match` bar also applies to the Telegram
+digest's Top 5 Opportunities (matched tenders, not just Manual Review) -
+`reporter/service.py`'s `TELEGRAM_MIN_OPPORTUNITY_SCORE`. A weak match
+still gets scored and saved to `data/scored_opportunities.json`/the
+Markdown report/Excel export as always; it just doesn't get pushed to
+Telegram.
+
 ## Opportunity scoring engine (Phase 6)
 
 Takes Phase 5's matched tenders and produces a full opportunity assessment
@@ -738,6 +800,7 @@ This project is being built phase by phase. Current status:
 - [x] uploads/&lt;Agency&gt;/ auto-ingestion pipeline - drop downloaded tender documents in, processed automatically on the next run
 - [x] Full Telegram daily digest (Date, Summary counts, Top 5 Opportunities, ALL Manual Review tenders batched across multiple messages, Award Intelligence, Proposal Readiness, AI Executive Advice) - never a local file path; PDF + Excel sent as real document attachments instead
 - [x] Expanded event/exhibition/AV/branding keyword library (`config/tender_keywords.yaml`, 71 keywords across 11 MOF codes)
+- [x] Stricter relevance tiering for Manual Review (`matcher/relevance.py`) - negative-keyword veto (word-boundary-aware), Tier A-D classification, only Tier A/B reach Manual Review or the Telegram digest, `reason` field on every dossier
 - [ ] Award Result Agent (Module 1) - NOT built yet. `src/fais_agent/awards/` currently only reads `data/awards/awards.json` (empty until this module ships); searching public sources for award result pages, capturing winner/amount/date, and linking back to prior tenders is still to do.
 - [ ] Competitor Intelligence Agent (Module 2) - NOT built yet, depends on Module 1's award data.
 - [ ] Proposal Draft Agent (Module 3) - NOT built yet.

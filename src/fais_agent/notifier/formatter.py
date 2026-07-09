@@ -11,6 +11,7 @@ from datetime import date
 from ..awards.models import AwardResult
 from ..manual_review.models import ManualReviewDossier, TenderReadiness
 from ..manual_review.uploads import sanitize_agency_folder_name
+from ..matcher.relevance import TIER_LABELS
 from ..scorer.models import OpportunityScore
 
 TOP_OPPORTUNITIES_LIMIT = 5
@@ -102,18 +103,37 @@ def _format_estimated_capabilities(dossier: ManualReviewDossier) -> str:
     return ", ".join(dossier.predicted_capabilities)
 
 
+def _format_relevance_line(dossier: ManualReviewDossier) -> str | None:
+    relevance = dossier.relevance
+    if relevance is None:
+        return None
+    tier_label = TIER_LABELS.get(relevance.tier, relevance.tier)
+    line = f"   Why Included: {tier_label}"
+    if relevance.matched_positive_keywords:
+        line += f" | Matched Keywords: {', '.join(relevance.matched_positive_keywords)}"
+    if relevance.detected_negative_keywords:
+        line += f" | Note: {', '.join(relevance.detected_negative_keywords)}"
+    return line
+
+
 def _format_manual_review_item(index: int, dossier: ManualReviewDossier) -> str:
-    return (
-        f"{index}. {dossier.title}\n"
-        f"   Agency: {dossier.agency}\n"
-        f"   Source: {_source_name(dossier.source_id)}\n"
-        f"   Estimated Match: {dossier.checklist.winning_probability}%\n"
-        f"   Estimated MOF: {_format_estimated_codes(dossier)}\n"
-        f"   Estimated Capabilities: {_format_estimated_capabilities(dossier)}\n"
-        f"   Closing Date: {dossier.closing_date or 'Not stated'}\n"
-        f"   Documents Likely Required: {_format_documents_likely_required(dossier)}\n"
+    lines = [
+        f"{index}. {dossier.title}",
+        f"   Agency: {dossier.agency}",
+        f"   Source: {_source_name(dossier.source_id)}",
+        f"   Estimated Match: {dossier.checklist.winning_probability}%",
+        f"   Estimated MOF: {_format_estimated_codes(dossier)}",
+        f"   Estimated Capabilities: {_format_estimated_capabilities(dossier)}",
+        f"   Closing Date: {dossier.closing_date or 'Not stated'}",
+        f"   Documents Likely Required: {_format_documents_likely_required(dossier)}",
+    ]
+    relevance_line = _format_relevance_line(dossier)
+    if relevance_line:
+        lines.append(relevance_line)
+    lines.append(
         f"   Recommended Action: {dossier.recommended_action or 'Not available - review manually.'}"
     )
+    return "\n".join(lines)
 
 
 def _rank_manual_review(manual_review_dossiers: list[ManualReviewDossier]) -> list[ManualReviewDossier]:

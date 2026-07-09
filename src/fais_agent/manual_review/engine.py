@@ -31,6 +31,7 @@ tender need X?" into "are we ready for X?".
 import re
 
 from ..knowledge.models import EMPTY_KNOWLEDGE_BASE, CompanyKnowledgeBase
+from ..matcher.relevance import TenderRelevance
 from ..profile.models import Capability, MofCode
 from .models import (
     DocumentAnalysis,
@@ -256,6 +257,7 @@ def build_dossier(
     knowledge_base: CompanyKnowledgeBase | None = None,
     closing_date: str | None = None,
     recommended_action: str | None = None,
+    relevance: TenderRelevance | None = None,
 ) -> ManualReviewDossier:
     """winning_probability should be Phase 6's real opportunity_score for
     this tender when the caller has a full TenderListing (and so can run it
@@ -306,6 +308,7 @@ def build_dossier(
         readiness=assess_readiness(checklist, knowledge_base or EMPTY_KNOWLEDGE_BASE),
         closing_date=closing_date,
         recommended_action=recommended_action,
+        relevance=relevance,
     )
 
 

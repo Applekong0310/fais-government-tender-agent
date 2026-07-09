@@ -6,7 +6,14 @@ Matching rules (in priority order):
    no keyword fallback is used when a code is present, matching or not.
 2. If the tender has no MOF code (e.g. ePerolehan's list view), fall back to
    searching its title/agency text for keywords tied to our MOF codes
-   (config/tender_keywords.yaml, itself derived from our capabilities).
+   (config/tender_keywords.yaml, itself derived from our capabilities) -
+   UNLESS a negative keyword (relevance.NEGATIVE_KEYWORDS) is present, in
+   which case the tender is rejected outright regardless of any positive
+   keyword hit. This exists because a real production false positive
+   showed a generic keyword ("tent") matching as a naive substring inside
+   an unrelated Malay word ("ketenteraman") - the negative-keyword check
+   uses word-boundary matching (relevance._contains_keyword) specifically
+   to avoid repeating that mistake here.
 3. If neither produces a match, the tender scores 0.
 """
 
@@ -23,6 +30,7 @@ from .models import (
     MATCH_TYPE_NO_MATCH,
     TenderMatch,
 )
+from .relevance import NEGATIVE_KEYWORDS, _find_keyword_hits
 
 
 def _base_fields(listing: TenderListing) -> dict:
@@ -89,6 +97,21 @@ def _match_by_keywords(
     keyword_map: dict[str, list[str]],
 ) -> TenderMatch:
     haystack = f"{listing.title} {listing.agency}".lower()
+
+    negative_hits = _find_keyword_hits(haystack, NEGATIVE_KEYWORDS)
+    if negative_hits:
+        return TenderMatch(
+            **_base_fields(listing),
+            match_type=MATCH_TYPE_NO_MATCH,
+            score=0,
+            matched_mof_code=None,
+            matched_mof_description=None,
+            matched_keywords=[],
+            reason=(
+                f"Excluded: negative keyword(s) detected in title/agency - "
+                f"{', '.join(negative_hits)}. Not relevant to our event-services scope."
+            ),
+        )
 
     best_code = None
     best_hits: list[str] = []

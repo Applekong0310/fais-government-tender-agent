@@ -8,6 +8,7 @@ language, no jargon, every number explained in context.
 from datetime import date
 
 from ..manual_review.models import ManualReviewDossier
+from ..matcher.relevance import TIER_LABELS
 from ..scorer.models import OpportunityScore
 
 # Priority tiers reuse Phase 6's own star-rating thresholds (4-5 stars = 65+,
@@ -159,6 +160,18 @@ def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
         lines.append(f"- **Predicted MOF code(s):** {_format_predicted_codes(dossier)}")
         lines.append(f"- **Predicted required capabilities:** {_format_predicted_capabilities(dossier)}")
         lines.append(f"- **Estimated confidence:** {dossier.predicted_match_probability}%")
+        if dossier.relevance is not None:
+            relevance = dossier.relevance
+            tier_label = TIER_LABELS.get(relevance.tier, relevance.tier)
+            lines.append(f"- **Relevance:** {tier_label} - {relevance.reason}")
+            if relevance.matched_positive_keywords:
+                lines.append(
+                    f"- **Matched positive keywords:** {', '.join(relevance.matched_positive_keywords)}"
+                )
+            if relevance.detected_negative_keywords:
+                lines.append(
+                    f"- **Detected negative keywords:** {', '.join(relevance.detected_negative_keywords)}"
+                )
         lines.append(f"- **Budget:** {checklist.budget or 'Not stated - check the real document.'}")
         lines.append(f"- **Requirements checklist:** {_format_checklist_yes_no(checklist)}")
         lines.append(f"- **Winning Probability:** {checklist.winning_probability}%")

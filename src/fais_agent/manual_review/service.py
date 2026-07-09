@@ -9,6 +9,8 @@ from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
 from ..knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
 from ..matcher.engine import match_tender
+from ..matcher.models import MATCH_TYPE_EXACT_MOF_CODE
+from ..matcher.relevance import assess_relevance
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
@@ -27,10 +29,12 @@ def generate_manual_review_dossiers(
     knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR,
 ) -> list[ManualReviewDossier]:
     """Builds a dossier for every tender that currently needs manual
-    document review - regardless of whether it already scored a confident
-    MOF match. A weak or zero keyword match still gets a probability
-    estimate here, since that's exactly when a human reviewing the tender
-    by hand benefits most from an estimate instead of silence.
+    document review AND clears the relevance bar for FAIS's event-services
+    scope (matcher.relevance.assess_relevance) - Tier A (exact MOF match)
+    or Tier B (strong event-service keyword match, no negative keyword).
+    A weak/zero-signal or negative-keyword listing (e.g. uniforms,
+    cleaning, security services - not our scope) is excluded rather than
+    surfaced for a human to filter out manually.
     """
     listings = fetch_all_current_listings()
     sources_by_id = {source.id: source for source in load_tender_sources()}
@@ -57,6 +61,13 @@ def generate_manual_review_dossiers(
         match = match_tender(listing, our_mof_codes, keyword_map)
         opportunity = score_opportunity(match, capabilities, keyword_map, agency_preferences)
 
+        relevance = assess_relevance(
+            listing.title, listing.agency,
+            has_exact_mof_match=match.match_type == MATCH_TYPE_EXACT_MOF_CODE,
+        )
+        if not relevance.qualifies_for_manual_review:
+            continue
+
         dossier = build_dossier(
             source_id=listing.source_id,
             tender_ref=listing.tender_ref,
@@ -71,6 +82,7 @@ def generate_manual_review_dossiers(
             knowledge_base=knowledge_base,
             closing_date=opportunity.closing_date,
             recommended_action=opportunity.recommended_action,
+            relevance=relevance,
         )
         dossiers.append(dossier)
 

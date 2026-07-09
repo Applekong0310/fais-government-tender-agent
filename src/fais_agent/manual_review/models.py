@@ -2,6 +2,8 @@
 
 from dataclasses import asdict, dataclass, field
 
+from ..matcher.relevance import TenderRelevance
+
 
 @dataclass(frozen=True)
 class PredictedMofCode:
@@ -101,6 +103,7 @@ class ManualReviewDossier:
     readiness: TenderReadiness
     closing_date: str | None = None
     recommended_action: str | None = None
+    relevance: TenderRelevance | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -114,12 +117,16 @@ class ManualReviewDossier:
         readiness = data.get("readiness")
         if isinstance(readiness, dict):
             readiness = TenderReadiness(**readiness)
+        relevance = data.get("relevance")
+        if isinstance(relevance, dict):
+            relevance = TenderRelevance(**relevance)
         return ManualReviewDossier(
             **{
                 **data,
                 "predicted_mof_codes": codes,
                 "checklist": checklist,
                 "readiness": readiness,
+                "relevance": relevance,
             }
         )
 

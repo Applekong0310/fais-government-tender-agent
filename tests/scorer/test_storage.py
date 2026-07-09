@@ -17,12 +17,17 @@ def _score(tender_ref="test:1", opportunity_score=90):
         closing_date="20/07/2026",
         days_remaining=12,
         detail_url=None,
-        factor_scores={"mof_match": 100},
+        factor_scores={"exact_mof_match": 100},
         opportunity_score=opportunity_score,
         star_rating="★★★★★",
+        tier_label="Must Bid",
         risk_level="low",
-        recommended_action="Strongly recommended.",
+        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
         score_reason="Overall opportunity score 90/100.",
+        estimated_value=None,
+        positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
+        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
+        competitors_note="Not available - no competitor intelligence data has been collected yet.",
     )
 
 

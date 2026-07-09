@@ -22,7 +22,7 @@ def test_real_company_profile_loads():
 
 def test_real_capabilities_load_and_are_unique():
     capabilities = load_capabilities()
-    assert len(capabilities) == 18
+    assert len(capabilities) == 35
     ids = [c.id for c in capabilities]
     assert len(ids) == len(set(ids)), "capability ids must be unique"
 

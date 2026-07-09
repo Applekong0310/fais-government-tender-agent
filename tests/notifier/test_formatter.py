@@ -33,12 +33,17 @@ def _score(**overrides):
         closing_date="15/07/2026",
         days_remaining=6,
         detail_url="https://example.com/tender/1",
-        factor_scores={"mof_match": 100},
+        factor_scores={"exact_mof_match": 100},
         opportunity_score=90,
         star_rating="★★★★★",
+        tier_label="Must Bid",
         risk_level="low",
-        recommended_action="Strongly recommended.",
+        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
         score_reason="Overall opportunity score 90/100.",
+        estimated_value=None,
+        positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
+        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
+        competitors_note="Not available - no competitor intelligence data has been collected yet.",
     )
     defaults.update(overrides)
     return OpportunityScore(**defaults)
@@ -178,9 +183,13 @@ def test_top_opportunities_section_shows_all_required_fields():
     assert "Agency: Sample Agency" in message
     assert "Source: MyProcurement" in message
     assert "Closing Date: 15/07/2026" in message
-    assert "Opportunity Score: 90/100 (★★★★★)" in message
+    assert "Estimated Value: Not stated" in message
+    assert "Winning Probability: 90% (★★★★★ Must Bid)" in message
     assert "Matching MOF: 221305 (Stage setup)" in message
-    assert "AI Recommendation: Strongly recommended." in message
+    assert "Positive Reasons: Exact MOF code match (221305)" in message
+    assert "Negative Risks: No historical agency win-rate" in message
+    assert "Competitors: Not available" in message
+    assert "Recommended Action: Must Bid" in message
 
 
 def test_top_opportunities_section_limits_to_five():
@@ -427,52 +436,46 @@ def test_proposal_readiness_handles_no_high_priority_tenders():
     assert "No high priority tenders today." in message
 
 
-def test_ai_advice_prioritises_high_priority_tender():
-    high = _score(title="Best Tender", agency="Agency A", opportunity_score=90)
+def test_ai_advice_says_yes_for_a_strong_top_opportunity():
+    high = _score(title="Best Tender", agency="Agency A", opportunity_score=90, tier_label="Must Bid")
     message = _build_message(top_scores=[high], top_readiness=[_readiness()])
     section = message.split("🧠 AI Executive Advice")[1]
-    assert "Prioritise today: Best Tender (Agency A) - 90/100." in section
+    assert "Would I bid? YES" in section
+    assert "Why: Best Tender (Agency A) scores 90% (Must Bid)." in section
+    assert "Expected profit opportunity:" in section
+    assert "Expected difficulty:" in section
+    assert "Strategic recommendation:" in section
+
+
+def test_ai_advice_says_no_for_a_weak_top_opportunity():
+    weak = _score(title="Weak Tender", opportunity_score=35, tier_label="Low Priority")
+    message = _build_message(top_scores=[weak], top_readiness=[_readiness()])
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "Would I bid? NO" in section
 
 
 def test_ai_advice_falls_back_to_best_manual_review_when_no_high_priority_match():
     dossier = _dossier("a", title="Manual Review Lead", agency="Agency B", winning_probability=55)
     message = _build_message(manual_review_dossiers=[dossier])
     section = message.split("🧠 AI Executive Advice")[1]
-    assert "Prioritise today: Manual Review Lead (Agency B)" in section
+    assert "Would I bid? NO - not yet" in section
+    assert "Manual Review Lead (Agency B)" in section
     assert "55%" in section
+    assert "hasn't been reviewed yet" in section
 
 
-def test_ai_advice_reports_ignored_count():
-    message = _build_message(ignored_count=42)
-    section = message.split("🧠 AI Executive Advice")[1]
-    assert "Ignore: 42 tender(s)" in section
-
-
-def test_ai_advice_reports_estimated_value_when_budget_found():
-    dossier = _dossier(
-        "a",
-        checklist=RequirementsChecklist(
-            budget="RM 100,000.00",
-            needs_cidb=False,
-            needs_iso=False,
-            needs_presentation=False,
-            needs_company_profile=False,
-            needs_bank_guarantee=False,
-            needs_past_experience=False,
-            needs_technical_proposal=False,
-            winning_probability=50,
-            summary="x",
-        ),
-    )
-    message = _build_message(manual_review_dossiers=[dossier])
-    section = message.split("🧠 AI Executive Advice")[1]
-    assert "Estimated potential value: RM 100,000.00" in section
-
-
-def test_ai_advice_reports_no_value_data_when_no_budgets_found():
+def test_ai_advice_says_no_when_nothing_found_at_all():
     message = _build_message()
     section = message.split("🧠 AI Executive Advice")[1]
-    assert "Estimated potential value: not enough data" in section
+    assert "Would I bid? NO" in section
+    assert "no relevant opportunities were found today" in section.lower()
+
+
+def test_ai_advice_notes_ignored_count_without_listing_them():
+    message = _build_message(ignored_count=42)
+    section = message.split("🧠 AI Executive Advice")[1]
+    assert "42 tender(s)" in section
+    assert "already excluded" in section
 
 
 def test_manual_review_alert_message_matches_required_format():

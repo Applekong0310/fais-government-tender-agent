@@ -20,8 +20,9 @@ from ..manual_review.models import ManualReviewDossier
 from ..scorer.models import OpportunityScore
 
 _OPPORTUNITIES_HEADERS = [
-    "Title", "Agency", "Source", "Closing Date", "Opportunity Score",
-    "Star Rating", "Matching MOF", "Risk Level", "Recommended Action",
+    "Title", "Agency", "Source", "Closing Date", "Estimated Value",
+    "Winning Probability", "Tier", "Matching MOF", "Positive Reasons",
+    "Negative Risks", "Competitors", "Risk Level", "Recommended Action",
 ]
 
 _MANUAL_REVIEW_HEADERS = [
@@ -60,9 +61,13 @@ def render_report_to_excel(
             score.agency,
             score.source_id,
             score.closing_date or "Not stated",
-            score.opportunity_score,
-            score.star_rating,
+            score.estimated_value or "Not stated",
+            f"{score.opportunity_score}%",
+            f"{score.star_rating} {score.tier_label}",
             _matching_mof(score),
+            "; ".join(score.positive_reasons),
+            "; ".join(score.negative_risks),
+            score.competitors_note,
             score.risk_level,
             score.recommended_action,
         ])

@@ -27,12 +27,17 @@ def _score(**overrides):
         closing_date="15/07/2026",
         days_remaining=7,
         detail_url="https://example.com/tender/1",
-        factor_scores={"mof_match": 100},
+        factor_scores={"exact_mof_match": 100},
         opportunity_score=90,
         star_rating="★★★★★",
+        tier_label="Must Bid",
         risk_level="low",
-        recommended_action="Strongly recommended - prepare and submit a bid as soon as possible.",
+        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
         score_reason="Overall opportunity score 90/100.",
+        estimated_value=None,
+        positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
+        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
+        competitors_note="Not available - no competitor intelligence data has been collected yet.",
     )
     defaults.update(overrides)
     return OpportunityScore(**defaults)
@@ -183,13 +188,17 @@ def test_top_opportunity_block_includes_all_required_fields():
     report = render_report(TODAY, total_scanned=10, scores=[score], manual_review_dossiers=[])
 
     assert "**Government Agency:** Sample Agency" in report
+    assert "**Website:** myprocurement" in report
     assert "**Closing Date:**" in report
-    assert "**Opportunity Score:** 90/100" in report
-    assert "**Star Rating:** ★★★★★" in report
+    assert "**Estimated Value:** Not stated" in report
+    assert "**Winning Probability:** 90% (★★★★★ Must Bid)" in report
     assert "**Matching MOF Code(s):** 221305" in report
     assert "**Why it matched:** Exact MOF code match" in report
+    assert "**Positive Reasons:**" in report
+    assert "**Negative Risks:**" in report
+    assert "**Competitors likely to bid:**" in report
     assert "**Risk Level:** Low" in report
-    assert "**Recommended Action:** Strongly recommended" in report
+    assert "**Recommended Action:** Must Bid" in report
 
 
 def test_closing_soon_includes_only_tenders_within_seven_days():
@@ -242,3 +251,40 @@ def test_ai_recommendations_lists_low_priority_as_ignorable():
     ai_section = report.split("# AI Recommendations")[1]
     assert "Which opportunities can be ignored?" in ai_section
     assert "Sample Tender" in ai_section
+
+
+def test_executive_verdict_says_yes_for_a_strong_top_opportunity():
+    strong = _score(opportunity_score=90, tier_label="Must Bid")
+    report = render_report(TODAY, total_scanned=5, scores=[strong], manual_review_dossiers=[])
+
+    verdict_section = report.split("# Executive Verdict")[1]
+    assert "**Would I bid?** YES" in verdict_section
+    assert "**Why?**" in verdict_section
+    assert "**Expected profit opportunity:**" in verdict_section
+    assert "**Expected difficulty:**" in verdict_section
+    assert "**Strategic recommendation:**" in verdict_section
+
+
+def test_executive_verdict_says_no_for_a_weak_top_opportunity():
+    weak = _score(opportunity_score=35, tier_label="Low Priority", match_type="keyword")
+    report = render_report(TODAY, total_scanned=5, scores=[weak], manual_review_dossiers=[])
+
+    verdict_section = report.split("# Executive Verdict")[1]
+    assert "**Would I bid?** NO" in verdict_section
+
+
+def test_executive_verdict_falls_back_to_manual_review_when_no_matches():
+    dossier = _manual_review_dossier(checklist=_checklist(winning_probability=55))
+    report = render_report(TODAY, total_scanned=5, scores=[], manual_review_dossiers=[dossier])
+
+    verdict_section = report.split("# Executive Verdict")[1]
+    assert "Manual review tender" in verdict_section
+    assert "hasn't been reviewed yet" in verdict_section
+
+
+def test_executive_verdict_says_no_when_nothing_found_at_all():
+    report = render_report(TODAY, total_scanned=5, scores=[], manual_review_dossiers=[])
+
+    verdict_section = report.split("# Executive Verdict")[1]
+    assert "**Would I bid?** NO" in verdict_section
+    assert "No relevant opportunities were found today." in verdict_section

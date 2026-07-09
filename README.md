@@ -238,24 +238,49 @@ Telegram.
 
 ## Opportunity scoring engine (Phase 6)
 
-Takes Phase 5's matched tenders and produces a full opportunity assessment
-for each: a 0-100 score, a star rating, a risk level, a recommended action,
-and a plain-English explanation. Seven weighted factors feed the score -
-MOF match (35%), capability match (15%), title relevance (10%), category fit
-(10%), keyword breadth (10%), agency signal (10%), and closing-date urgency
-(10%). See the docstring in `src/fais_agent/scorer/engine.py` for exactly
-what each factor measures and why it's weighted that way.
+Takes Phase 5's matched tenders and scores each one the way a Government
+Tender Consultant / Procurement Director / Senior Event Planner would - not a
+keyword search engine. The goal is never "find every tender," it's "identify
+only tenders FAIS has a realistic chance of winning and making profit from."
+Quality over quantity.
 
-- **Star rating**: ★★★★★ (score ≥ 85) down to ★☆☆☆☆ (score < 25).
+Seven weighted factors feed the 0-100 score:
+
+| Factor | Weight | What it measures |
+|---|---|---|
+| Exact MOF Match | 30% | Is this an authoritative match against `config/mof_codes.yaml`? MOF codes are the highest-priority signal. |
+| Business Capability Match | 25% | Does the tender scope line up with FAIS's actual services in `config/capabilities.yaml`? |
+| Tender Scope Understanding | 20% | Procurement-intent reading of the title/agency (reuses Phase 5's relevance engine) - e.g. recognising "Majlis" as an official government event, not just a literal keyword. |
+| Agency History | 10% | Known-good/known-bad agency from `config/agency_preferences.yaml`. Neutral (50) until you've recorded a preference. |
+| Tender Size | 5% | Estimated value extracted from the title/description text, when stated. |
+| Competition Level | 5% | Always neutral (50) today - honestly labelled "not available" since there's no competitor intelligence data source yet. |
+| Submission Urgency | 5% | Comfortable closing window scores higher than "closing tomorrow" or "unknown." |
+
+See the docstring in `src/fais_agent/scorer/engine.py` for exactly what each
+factor measures. **Exact MOF code matches are floored at 70** even if every
+other factor is weak - an authoritative government-confirmed MOF match must
+never be scored as low priority just because the tender title is in Malay
+and doesn't literally contain an English capability keyword.
+
+- **Tier / star rating**: ★★★★★ Must Bid (>85%) · ★★★★☆ Highly Recommended
+  (70-84%) · ★★★☆☆ Worth Reviewing (50-69%) · ★★☆☆☆ Low Priority (30-49%) ·
+  ★☆☆☆☆ Ignore (<30%). Every tender gets exactly one tier.
 - **Risk level**: `low` only for an authoritative exact MOF code match with a
   comfortable closing window; `high` if closing in under 3 days (or already
   closed); otherwise `medium`.
-- **recommended_action**: a plain instruction (e.g. "Strongly recommended -
-  prepare and submit a bid as soon as possible.") with urgency/risk call-outs
-  appended when relevant.
-- **Agency signal**: optional - edit `config/agency_preferences.yaml` to mark
-  known-good or known-bad agencies as you learn them. Starts neutral for
-  everyone since we have no historical data yet.
+- **Positive Reasons / Negative Risks**: plain-English bullet lists generated
+  per tender (e.g. "Exact MOF code match (221305) - officially confirmed
+  scope fit" / "No historical agency win-rate or competitor intelligence
+  data available yet").
+- **Competitors likely to bid**: honestly reported as not available yet -
+  this depends on a Competitor Intelligence Agent that hasn't been built.
+- **Agency History**: optional - edit `config/agency_preferences.yaml` to
+  mark known-good or known-bad agencies as you learn them. Starts neutral
+  for everyone since we have no historical win-rate data yet.
+- **Executive Verdict**: every report ends with a decisive "Would I bid?
+  YES/NO", why, expected profit opportunity, expected difficulty, and a
+  strategic recommendation - framed as what the Business Development
+  Director would actually decide, not just a tactical checklist.
 
 Results are saved to `data/scored_opportunities.json`, sorted best-first
 (gitignored - regenerated on every run).
@@ -450,7 +475,7 @@ venv\Scripts\python.exe -c "from fais_agent.manual_review import generate_manual
 The daily digest's Top-5 Manual Review summary is great for a morning
 overview, but a strong opportunity shouldn't have to wait for tomorrow's
 digest. Every daily run now also sends an **immediate, separate Telegram
-alert** for each Manual Review tender scoring 65% or higher (the same
+alert** for each Manual Review tender scoring 70% or higher (the same
 "high priority" threshold used everywhere else in the system) - one message
 per tender, e.g.:
 
@@ -575,19 +600,21 @@ not just when something noteworthy happened.
   section is wired up and ready - it starts working automatically the day
   that module ships, no further report/notifier changes needed.
 - **📋 Proposal Readiness** - Ready / Missing / Readiness Percentage for
-  each high-priority tender (score ≥ 65%) among the Top 5 Opportunities.
+  each high-priority tender (score ≥ 70%) among the Top 5 Opportunities.
   Estimated from title/agency text the same way a Manual Review dossier's
   readiness is (`manual_review.engine.build_requirements_checklist` +
   `assess_readiness`), computed fresh for every top opportunity even if it
   never needed a Manual Review dossier (e.g. its document already
   auto-downloaded successfully).
-- **🧠 AI Executive Advice** - which tender to prioritise today, which
-  tenders are safe to ignore, which documents to download first, and an
-  estimated potential value. The value line is honest about a real
-  limitation: budget is only ever opportunistically regex-extracted from a
-  tender's title/agency text (`RM ...` patterns) - most tenders never state
-  one there, so this line is usually "not enough data" rather than a
-  fabricated total.
+- **🧠 AI Executive Advice** - the same "Would I bid?" verdict as the
+  Executive Report's Executive Verdict section: **YES/NO**, why, expected
+  profit opportunity (from the top opportunity's extracted estimated value,
+  honestly "not stated" when the tender text doesn't mention one), expected
+  difficulty, and a strategic recommendation. Falls back to the best Manual
+  Review lead (with a reminder that its document hasn't been reviewed yet)
+  when there's no scored opportunity today, and to a plain "no relevant
+  opportunities" when there's nothing at all. Also notes how many tenders
+  were already excluded as irrelevant, without listing them.
 
 **Never a local file path.** No message ever contains something like
 `C:\Users\...` - that's meaningless (and reveals local machine details) to
@@ -796,11 +823,12 @@ This project is being built phase by phase. Current status:
 - [x] Tender Requirements Checklist (Manual Review AI dossier)
 - [x] Company knowledge base + Proposal Readiness Checker (knowledge/, with readiness %)
 - [x] Scheduling/automation (`run_daily.py`, `scripts/setup_scheduled_task.ps1`, `logs/daily_run.log`) - runs the full pipeline automatically every day at 9:00 AM
-- [x] Per-tender Manual Review Telegram alerts (ranked by AI score, top 5 in the digest + immediate alerts for scores ≥ 65%)
+- [x] Per-tender Manual Review Telegram alerts (ranked by AI score, top 5 in the digest + immediate alerts for scores ≥ 70%)
 - [x] uploads/&lt;Agency&gt;/ auto-ingestion pipeline - drop downloaded tender documents in, processed automatically on the next run
 - [x] Full Telegram daily digest (Date, Summary counts, Top 5 Opportunities, ALL Manual Review tenders batched across multiple messages, Award Intelligence, Proposal Readiness, AI Executive Advice) - never a local file path; PDF + Excel sent as real document attachments instead
 - [x] Expanded event/exhibition/AV/branding keyword library (`config/tender_keywords.yaml`, 71 keywords across 11 MOF codes)
 - [x] Stricter relevance tiering for Manual Review (`matcher/relevance.py`) - negative-keyword veto (word-boundary-aware), Tier A-D classification, only Tier A/B reach Manual Review or the Telegram digest, `reason` field on every dossier
+- [x] Government Business Development scoring redesign - 7-factor formula (Exact MOF Match 30%, Business Capability Match 25%, Tender Scope Understanding 20%, Agency History 10%, Tender Size 5%, Competition Level 5%, Submission Urgency 5%), exact-MOF-match score floor, Must Bid/Highly Recommended/Worth Reviewing/Low Priority/Ignore tiers, per-tender Positive Reasons/Negative Risks/Competitors note, and a decisive "Would I bid? YES/NO" Executive Verdict on every report
 - [ ] Award Result Agent (Module 1) - NOT built yet. `src/fais_agent/awards/` currently only reads `data/awards/awards.json` (empty until this module ships); searching public sources for award result pages, capturing winner/amount/date, and linking back to prior tenders is still to do.
 - [ ] Competitor Intelligence Agent (Module 2) - NOT built yet, depends on Module 1's award data.
 - [ ] Proposal Draft Agent (Module 3) - NOT built yet.

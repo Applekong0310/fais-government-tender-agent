@@ -39,3 +39,40 @@ capabilities:
     name: "Advertising media"
   - id: food_beverage_support
     name: "Food and beverage support"
+  # Added 2026-07-09 from the company's own detailed industry description
+  # (Head of Government Business Development brief) - real capabilities,
+  # not previously listed here.
+  - id: government_event_management
+    name: "Government event management"
+  - id: corporate_event
+    name: "Corporate event"
+  - id: brand_activation
+    name: "Brand activation"
+  - id: tourism_promotion
+    name: "Tourism promotion"
+  - id: protocol_event
+    name: "Protocol event"
+  - id: vip_event
+    name: "VIP event"
+  - id: official_ceremony
+    name: "Official ceremony"
+  - id: community_engagement
+    name: "Community engagement"
+  - id: university_event
+    name: "University event"
+  - id: led_screen
+    name: "LED screen"
+  - id: stage_production
+    name: "Stage production"
+  - id: booth_fabrication
+    name: "Booth fabrication"
+  - id: registration_system
+    name: "Registration system"
+  - id: live_streaming
+    name: "Live streaming"
+  - id: creative_design
+    name: "Creative design"
+  - id: printing
+    name: "Printing"
+  - id: rental_equipment
+    name: "Rental equipment"

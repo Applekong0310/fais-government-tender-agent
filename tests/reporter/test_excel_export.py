@@ -25,12 +25,17 @@ def _score(**overrides):
         closing_date="15/07/2026",
         days_remaining=6,
         detail_url="https://example.com/tender/1",
-        factor_scores={"mof_match": 100},
+        factor_scores={"exact_mof_match": 100},
         opportunity_score=90,
         star_rating="★★★★★",
+        tier_label="Must Bid",
         risk_level="low",
-        recommended_action="Strongly recommended.",
+        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
         score_reason="Overall opportunity score 90/100.",
+        estimated_value="RM 250,000.00",
+        positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
+        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
+        competitors_note="Not available - no competitor intelligence data has been collected yet.",
     )
     defaults.update(overrides)
     return OpportunityScore(**defaults)
@@ -92,15 +97,17 @@ def test_opportunities_sheet_contains_expected_data(tmp_path):
 
     header = [cell.value for cell in sheet[1]]
     assert header == [
-        "Title", "Agency", "Source", "Closing Date", "Opportunity Score",
-        "Star Rating", "Matching MOF", "Risk Level", "Recommended Action",
+        "Title", "Agency", "Source", "Closing Date", "Estimated Value",
+        "Winning Probability", "Tier", "Matching MOF", "Positive Reasons",
+        "Negative Risks", "Competitors", "Risk Level", "Recommended Action",
     ]
 
     row = [cell.value for cell in sheet[2]]
     assert row[0] == "Sample Tender"
     assert row[1] == "Sample Agency"
-    assert row[4] == 90
-    assert row[6] == "221305"
+    assert row[4] == "RM 250,000.00"
+    assert row[5] == "90%"
+    assert row[7] == "221305"
 
 
 def test_manual_review_sheet_contains_expected_data(tmp_path):

@@ -27,10 +27,10 @@ TOP_AWARDS_LIMIT = 5
 MANUAL_REVIEW_BATCH_SIZE = 5
 
 # A tender is "high priority" - warranting its own Manual Review alert, and
-# a Proposal Readiness breakdown in the digest - at the same threshold
-# Phase 6/7 already use everywhere else, so this one number always means
+# a Proposal Readiness breakdown in the digest - at the scorer's own
+# "Highly Recommended" tier floor (70), so this one number always means
 # the same thing across the whole system.
-HIGH_PRIORITY_MIN_SCORE = 65
+HIGH_PRIORITY_MIN_SCORE = 70
 MANUAL_REVIEW_ALERT_MIN_SCORE = HIGH_PRIORITY_MIN_SCORE
 
 # Human-readable source names ("Source: ePerolehan") - short display forms,
@@ -172,9 +172,13 @@ def _format_opportunity_item(index: int, score: OpportunityScore) -> str:
         f"   Agency: {score.agency}\n"
         f"   Source: {_source_name(score.source_id)}\n"
         f"   Closing Date: {score.closing_date or 'Not stated'}\n"
-        f"   Opportunity Score: {score.opportunity_score}/100 ({score.star_rating})\n"
+        f"   Estimated Value: {score.estimated_value or 'Not stated'}\n"
+        f"   Winning Probability: {score.opportunity_score}% ({score.star_rating} {score.tier_label})\n"
         f"   Matching MOF: {_format_matching_mof(score)}\n"
-        f"   AI Recommendation: {score.recommended_action}"
+        f"   Positive Reasons: {'; '.join(score.positive_reasons)}\n"
+        f"   Negative Risks: {'; '.join(score.negative_risks)}\n"
+        f"   Competitors: {score.competitors_note}\n"
+        f"   Recommended Action: {score.recommended_action}"
     )
 
 
@@ -264,48 +268,66 @@ def _build_ai_advice_section(
     manual_review_dossiers: list[ManualReviewDossier],
     ignored_count: int,
 ) -> list[str]:
+    """The Head of Government Business Development's decisive call for the
+    day - evaluates the single best opportunity found (a scored/matched
+    tender, or failing that the best Manual Review lead) with a YES/NO
+    bid decision, not a soft "worth reviewing" hedge. Per the explicit
+    brief this answers to: "Never optimise for finding many tenders.
+    Optimise for helping FAIS WIN MORE TENDERS."
+    """
     lines = ["🧠 AI Executive Advice", ""]
 
-    high_priority = [s for s in top_scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE]
-    if high_priority:
-        top = high_priority[0]
-        lines.append(f"Prioritise today: {top.title} ({top.agency}) - {top.opportunity_score}/100.")
+    top_score = top_scores[0] if top_scores else None
+
+    if top_score is not None:
+        would_bid = top_score.opportunity_score >= HIGH_PRIORITY_MIN_SCORE
+        lines.append(f"Would I bid? {'YES' if would_bid else 'NO'}")
+        why = f"{top_score.title} ({top_score.agency}) scores {top_score.opportunity_score}% ({top_score.tier_label})."
+        if top_score.positive_reasons:
+            why += f" {top_score.positive_reasons[0]}"
+        lines.append(f"Why: {why}")
+        if top_score.estimated_value:
+            lines.append(
+                f"Expected profit opportunity: tender value {top_score.estimated_value} stated - "
+                "assess margin against our standard event-management rates before committing."
+            )
+        else:
+            lines.append(
+                "Expected profit opportunity: value not stated in the listing - estimate from "
+                "scope before committing resources."
+            )
+        difficulty = f"{top_score.risk_level.capitalize()} risk."
+        if top_score.negative_risks:
+            difficulty += f" {top_score.negative_risks[0]}"
+        lines.append(f"Expected difficulty: {difficulty}")
+        lines.append(f"Strategic recommendation: {top_score.recommended_action}")
     elif manual_review_dossiers:
         best_manual = max(manual_review_dossiers, key=lambda d: d.checklist.winning_probability)
+        would_bid = best_manual.checklist.winning_probability >= HIGH_PRIORITY_MIN_SCORE
+        lines.append(f"Would I bid? {'YES' if would_bid else 'NO - not yet'}")
         lines.append(
-            f"Prioritise today: {best_manual.title} ({best_manual.agency}) - "
-            f"our best manual-review lead at {best_manual.checklist.winning_probability}% estimated match."
+            f"Why: {best_manual.title} ({best_manual.agency}) is our best Manual Review lead at "
+            f"{best_manual.checklist.winning_probability}% estimated match, but its real document "
+            "hasn't been reviewed yet - download and confirm scope first."
+        )
+        lines.append(
+            "Expected profit opportunity: cannot be assessed until the real tender document is reviewed."
+        )
+        lines.append("Expected difficulty: unknown until manual review is complete.")
+        lines.append(
+            f"Strategic recommendation: {best_manual.recommended_action or 'Download and review the real document before deciding.'}"
         )
     else:
-        lines.append("Prioritise today: nothing stands out - routine monitoring is sufficient.")
+        lines.append("Would I bid? NO")
+        lines.append("Why: no relevant opportunities were found today.")
+        lines.append("Expected profit opportunity: none today.")
+        lines.append("Expected difficulty: n/a.")
+        lines.append("Strategic recommendation: continue routine daily monitoring - no action needed today.")
 
     if ignored_count:
         lines.append(
-            f"Ignore: {ignored_count} tender(s) showed no relevance to our MOF codes or "
-            "capabilities - safe to skip."
-        )
-    else:
-        lines.append("Ignore: nothing flagged as irrelevant today.")
-
-    if manual_review_dossiers:
-        ranked_manual = sorted(
-            manual_review_dossiers, key=lambda d: d.checklist.winning_probability, reverse=True
-        )
-        first = ranked_manual[0]
-        lines.append(
-            f"Download first: {_format_documents_likely_required(first)} for "
-            f"{first.title} ({first.agency})."
-        )
-    else:
-        lines.append("Download first: nothing pending manual review today.")
-
-    budgets = [d.checklist.budget for d in manual_review_dossiers if d.checklist.budget]
-    if budgets:
-        lines.append(f"Estimated potential value: {', '.join(budgets[:5])}.")
-    else:
-        lines.append(
-            "Estimated potential value: not enough data - today's tenders did not state a "
-            "budget figure in their title/agency text."
+            f"({ignored_count} tender(s) today showed no relevance to our MOF codes or "
+            "event-management scope - already excluded, not shown above.)"
         )
 
     return lines

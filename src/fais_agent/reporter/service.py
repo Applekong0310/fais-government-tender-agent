@@ -46,9 +46,10 @@ from .pdf_export import render_report_to_pdf
 TOP_OPPORTUNITIES_READINESS_LIMIT = 5
 
 # Telegram must not show tenders scoring below this unless there's an
-# exact MOF code match - matches matcher.relevance.STRONG_EVENT_THRESHOLD
-# so "a strong opportunity" means the same number everywhere in the system.
-TELEGRAM_MIN_OPPORTUNITY_SCORE = 60
+# exact MOF code match - matches scorer.engine's "Worth Reviewing" tier
+# floor (50), so anything shown is at least worth a look; "Low Priority"/
+# "Ignore" tenders (below 50) never reach the digest.
+TELEGRAM_MIN_OPPORTUNITY_SCORE = 50
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"

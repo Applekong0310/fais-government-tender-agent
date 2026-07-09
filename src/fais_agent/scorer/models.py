@@ -9,7 +9,11 @@ RISK_HIGH = "high"
 
 @dataclass(frozen=True)
 class OpportunityScore:
-    """The full opportunity assessment for one already-matched tender."""
+    """The full opportunity assessment for one already-matched tender,
+    from FAIS PROJECT SDN. BHD.'s government-event-management business
+    perspective - see scorer/engine.py's module docstring for the 7-factor
+    formula this is built from.
+    """
 
     source_id: str
     tender_ref: str
@@ -27,9 +31,14 @@ class OpportunityScore:
     factor_scores: dict[str, int]
     opportunity_score: int
     star_rating: str
+    tier_label: str
     risk_level: str
     recommended_action: str
     score_reason: str
+    estimated_value: str | None
+    positive_reasons: list[str]
+    negative_risks: list[str]
+    competitors_note: str
 
     def to_dict(self) -> dict:
         return asdict(self)

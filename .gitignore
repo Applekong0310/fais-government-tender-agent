@@ -27,6 +27,12 @@ reports/*
 logs/*
 !logs/.gitkeep
 
+# Manually downloaded tender documents dropped in for auto-processing -
+# real government tender PDFs, never committed. The uploads/<Agency>/
+# subfolders themselves are created by the user/pipeline as needed.
+uploads/*
+!uploads/.gitkeep
+
 # Company knowledge base documents (CIDB/ISO certs, financial statements,
 # staff CVs, client references, etc.) - real, often sensitive company
 # documents, never committed. Only each folder's README.md is kept.

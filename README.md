@@ -42,6 +42,8 @@ data/
   processed/            Working/derived data (not committed to Git)
 reports/                Generated daily reports (not committed to Git)
 logs/                   Daily run logs, e.g. daily_run.log (not committed to Git)
+uploads/                Drop manually downloaded tender documents here, sorted
+  <Agency Name>/          by agency - auto-processed on the next daily run
 scripts/                setup_scheduled_task.ps1 - registers the 9am scheduled task
 run_daily.py            One-command entry point: runs the full daily pipeline + logs it
 tests/                  Automated tests, mirroring src/fais_agent/
@@ -379,12 +381,95 @@ Run the dossier generator:
 venv\Scripts\python.exe -c "from fais_agent.manual_review import generate_manual_review_dossiers; generate_manual_review_dossiers()"
 ```
 
+## Per-tender Manual Review alerts + uploads/ auto-ingestion
+
+The daily digest's Top-5 Manual Review summary is great for a morning
+overview, but a strong opportunity shouldn't have to wait for tomorrow's
+digest. Every daily run now also sends an **immediate, separate Telegram
+alert** for each Manual Review tender scoring 65% or higher (the same
+"high priority" threshold used everywhere else in the system) - one message
+per tender, e.g.:
+
+```
+🎯 FAIS Tender Intelligence
+
+Agency:
+Tourism Malaysia
+
+Website:
+ePerolehan
+
+Tender:
+International Roadshow 2026
+
+AI Match:
+93%
+
+Status:
+⚠ Manual Download Required
+
+Please download:
+✅ RFQ
+✅ BQ / BOQ
+✅ Specification
+✅ Terms & Conditions
+
+After downloading, place the files into:
+uploads/Tourism Malaysia/
+
+AI will automatically:
+✔ Read all documents
+✔ Extract requirements
+✔ Check MOF
+✔ Check CIDB / ISO
+✔ Generate proposal checklist
+✔ Estimate winning probability
+```
+
+A tender only gets alerted once - once its documents have actually been
+analyzed (via `uploads/` below or `analyze_uploaded_pdf()`), it's considered
+handled and won't be re-alerted on later runs even if it's still open.
+
+**Drop files into `uploads/<Agency Name>/` and they're processed
+automatically** on the next daily run (`generate_daily_report()` /
+`run_daily.py`) - no manual command needed:
+
+1. Create a folder under `uploads/` named exactly after the agency (matching
+   what the alert message tells you, e.g. `uploads/Tourism Malaysia/`).
+2. Drop any number of PDF files into it (RFQ, BQ/BOQ, Specification, T&C,
+   etc.) - their text is combined and analyzed together as one document, the
+   same MOF/CIDB/ISO check and requirements checklist `analyze_uploaded_pdf()`
+   already does for a single file.
+3. On the next run, the tender's `DocumentAnalysis` is saved to
+   `data/processed/document_analyses/` (same location either workflow uses),
+   and the files are moved into `uploads/<Agency Name>/_processed/` so
+   they're never reprocessed and you have a record of what was already
+   handled.
+
+**If an agency name doesn't clearly match exactly one open Manual Review
+tender, nothing is guessed** - the files are left in place and the run's log
+explains why:
+
+- No open tender found for that agency (already closed, or misspelled
+  folder name) → skipped, files untouched.
+- More than one open tender for that agency at once → skipped as ambiguous
+  (files untouched); use `analyze_uploaded_pdf(path, tender_ref=...)`
+  manually to specify exactly which one.
+
+Run it directly without waiting for the daily schedule:
+
+```powershell
+venv\Scripts\python.exe -c "from fais_agent.manual_review.uploads import process_uploads_folder; [print(r.folder_name, r.status, r.detail) for r in process_uploads_folder()]"
+```
+
 ## Telegram notifications (Phase 8)
 
 After each daily report is generated, `generate_daily_report()` tries to send
 a short summary to Telegram - date, tenders scanned, matched tenders, high
 priority opportunities, the top 3 matched opportunities, a Manual Review
-summary, and the full report's file path. A failed or unconfigured Telegram
+summary, and the full report's file path - followed by uploads/ processing
+and any per-tender Manual Review alerts (see "Per-tender Manual Review
+alerts + uploads/ auto-ingestion" above). A failed or unconfigured Telegram
 send **never** crashes the report run - it's always a best-effort side effect.
 
 **Manual Review tenders get equal billing, not just matched ones.** Matched
@@ -451,7 +536,7 @@ from pathlib import Path
 from fais_agent.notifier import send_daily_report_notification
 result = send_daily_report_notification(
     report_date=date.today(), total_scanned=10, matched_count=2,
-    high_priority_count=1, manual_review_count=3, top_scores=[],
+    high_priority_count=1, manual_review_dossiers=[], top_scores=[],
     report_path=Path('reports/example.md'),
 )
 print(result.sent, result.reason)
@@ -578,8 +663,10 @@ This project is being built phase by phase. Current status:
 - [x] Opportunity scoring system
 - [x] Daily report generator
 - [x] Manual Review AI assistant
-- [x] Telegram notification assistant (not yet scheduled)
+- [x] Telegram notification assistant
 - [x] Telegram setup wizard (`run_test_telegram.py`) - verify before scheduling
 - [x] Tender Requirements Checklist (Manual Review AI dossier)
 - [x] Company knowledge base + Proposal Readiness Checker (knowledge/, with readiness %)
 - [x] Scheduling/automation (`run_daily.py`, `scripts/setup_scheduled_task.ps1`, `logs/daily_run.log`) - runs the full pipeline automatically every day at 9:00 AM
+- [x] Per-tender Manual Review Telegram alerts (ranked by AI score, top 5 in the digest + immediate alerts for scores ≥ 65%)
+- [x] uploads/&lt;Agency&gt;/ auto-ingestion pipeline - drop downloaded tender documents in, processed automatically on the next run

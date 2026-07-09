@@ -10,15 +10,17 @@ from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
 from ..knowledge import CompanyKnowledgeBase, DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
+from ..manual_review import storage as manual_review_storage
 from ..manual_review.engine import build_dossier
 from ..manual_review.models import ManualReviewDossier
+from ..manual_review.uploads import DEFAULT_UPLOADS_DIR, process_uploads_folder
 from ..matcher import storage as matcher_storage
 from ..matcher.engine import match_tenders
 from ..matcher.models import TenderMatch
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..notifier.config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH
-from ..notifier.service import send_daily_report_notification
+from ..notifier.service import send_daily_report_notification, send_manual_review_alerts
 from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
 from ..scorer import storage as scorer_storage
 from ..scorer.config import load_agency_preferences
@@ -94,9 +96,16 @@ def generate_daily_report(
     telegram_config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
     telegram_env_path: Path = DEFAULT_ENV_PATH,
     knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR,
+    manual_review_dossiers_path: Path = manual_review_storage.DEFAULT_DOSSIERS_PATH,
+    manual_review_analyses_dir: Path = manual_review_storage.DEFAULT_ANALYSES_DIR,
+    uploads_dir: Path = DEFAULT_UPLOADS_DIR,
 ) -> Path:
     """Runs the full pipeline fresh (Phases 3, 5, 6, 4) and writes the
-    executive report to reports/YYYY-MM-DD-executive-report.md.
+    executive report to reports/YYYY-MM-DD-executive-report.md. Also
+    processes uploads/ (any manually downloaded tender documents dropped
+    there since the last run) and sends an immediate Telegram alert for any
+    newly-found high-scoring Manual Review tender that still needs its
+    documents downloaded.
     """
     today = today or date.today()
     logger.info("Daily pipeline started for %s", today.isoformat())
@@ -130,6 +139,7 @@ def generate_daily_report(
         our_mof_codes, capabilities, keyword_map, agency_preferences, knowledge_base,
     )
     logger.info("%d tender(s) flagged for manual review.", len(manual_review_dossiers))
+    manual_review_storage.save_dossiers(manual_review_dossiers, manual_review_dossiers_path)
 
     report_text = render_report(
         report_date=today,
@@ -162,6 +172,32 @@ def generate_daily_report(
             logger.warning("Telegram notification not sent: %s", notification_result.reason)
     except Exception as exc:  # noqa: BLE001 - a notification problem must never fail the report
         logger.warning("Telegram notification raised an unexpected error: %s", exc)
+
+    logger.info("Processing uploads/ for manually downloaded tender documents...")
+    try:
+        upload_results = process_uploads_folder(
+            uploads_dir=uploads_dir,
+            dossiers_path=manual_review_dossiers_path,
+            analyses_dir=manual_review_analyses_dir,
+            knowledge_dir=knowledge_dir,
+        )
+        for result in upload_results:
+            logger.info("Uploads: %s - %s", result.folder_name, result.detail)
+    except Exception as exc:  # noqa: BLE001 - uploads processing must never fail the report
+        logger.warning("Uploads processing raised an unexpected error: %s", exc)
+
+    logger.info("Sending Manual Review alerts for high-scoring tenders...")
+    try:
+        alert_results = send_manual_review_alerts(
+            manual_review_dossiers,
+            analyses_dir=manual_review_analyses_dir,
+            config_path=telegram_config_path,
+            env_path=telegram_env_path,
+        )
+        sent_count = sum(1 for r in alert_results if r.sent)
+        logger.info("%d Manual Review alert(s) sent.", sent_count)
+    except Exception as exc:  # noqa: BLE001 - alerts must never fail the report
+        logger.warning("Manual Review alerts raised an unexpected error: %s", exc)
 
     logger.info("Daily pipeline finished successfully for %s", today.isoformat())
     return output_path

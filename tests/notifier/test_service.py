@@ -14,7 +14,7 @@ from fais_agent.notifier import service
 TODAY = date(2026, 7, 9)
 
 
-def _dossier(tender_ref="eperolehan:1"):
+def _dossier(tender_ref="eperolehan:1", agency="Sample Agency", winning_probability=40):
     checklist = RequirementsChecklist(
         budget=None,
         needs_cidb=False,
@@ -24,7 +24,7 @@ def _dossier(tender_ref="eperolehan:1"):
         needs_bank_guarantee=False,
         needs_past_experience=False,
         needs_technical_proposal=False,
-        winning_probability=40,
+        winning_probability=winning_probability,
         summary="No requirements detected yet.",
     )
     readiness = TenderReadiness(
@@ -47,7 +47,7 @@ def _dossier(tender_ref="eperolehan:1"):
         source_id="eperolehan",
         tender_ref=tender_ref,
         title="Sample tender",
-        agency="Sample Agency",
+        agency=agency,
         detail_url=None,
         why_manual_review="Manual review required.",
         predicted_match_probability=40,
@@ -145,3 +145,108 @@ def test_telegram_failure_is_caught_and_does_not_raise(tmp_path, monkeypatch):
 
     assert result.sent is False
     assert "simulated network failure" in result.reason
+
+
+def test_send_manual_review_alert_sends_formatted_message(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    captured = {}
+
+    def fake_send(bot_token, chat_id, text):
+        captured["text"] = text
+
+    monkeypatch.setattr(service, "send_telegram_message", fake_send)
+
+    dossier = _dossier("eperolehan:1", agency="Tourism Malaysia", winning_probability=93)
+    result = service.send_manual_review_alert(dossier, config_path=config_path, env_path=env_path)
+
+    assert result.sent is True
+    assert "FAIS Tender Intelligence" in captured["text"]
+    assert "Tourism Malaysia" in captured["text"]
+    assert "93%" in captured["text"]
+
+
+def test_send_manual_review_alert_disabled_does_not_send(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "send_telegram_message", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("should not be called")
+    ))
+    config_path = _write_config(tmp_path, enabled=False)
+
+    result = service.send_manual_review_alert(
+        _dossier("eperolehan:1"), config_path=config_path, env_path=tmp_path / "no.env"
+    )
+
+    assert result.sent is False
+    assert "disabled" in result.reason.lower()
+
+
+def test_send_manual_review_alerts_only_sends_for_high_scoring_tenders(tmp_path, monkeypatch):
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    sent = []
+    monkeypatch.setattr(service, "send_telegram_message", lambda bt, cid, text: sent.append(text))
+
+    high = _dossier("a", agency="High Agency", winning_probability=90)
+    low = _dossier("b", agency="Low Agency", winning_probability=30)
+
+    results = service.send_manual_review_alerts(
+        [high, low],
+        analyses_dir=tmp_path / "analyses",
+        config_path=config_path,
+        env_path=env_path,
+    )
+
+    assert len(results) == 1
+    assert results[0].sent is True
+    assert len(sent) == 1
+    assert "High Agency" in sent[0]
+
+
+def test_send_manual_review_alerts_skips_tenders_with_existing_analysis(tmp_path, monkeypatch):
+    from fais_agent.manual_review import storage as manual_review_storage
+    from fais_agent.manual_review.models import DocumentAnalysis
+
+    config_path = _write_config(tmp_path, enabled=True)
+    env_path = tmp_path / ".env"
+    env_path.write_text("TELEGRAM_BOT_TOKEN=abc\nTELEGRAM_CHAT_ID=123\n", encoding="utf-8")
+
+    sent = []
+    monkeypatch.setattr(service, "send_telegram_message", lambda bt, cid, text: sent.append(text))
+
+    analyses_dir = tmp_path / "analyses"
+    already_handled = _dossier("eperolehan:1", agency="Already Handled", winning_probability=90)
+    still_needed = _dossier("eperolehan:2", agency="Still Needed", winning_probability=90)
+
+    manual_review_storage.save_analysis(
+        DocumentAnalysis(
+            tender_ref="eperolehan:1",
+            source_id="eperolehan",
+            title="x",
+            pdf_path="x.pdf",
+            extractable_text_found=True,
+            text_length=10,
+            found_mof_codes=[],
+            found_capabilities=[],
+            refined_match_probability=90,
+            summary="x",
+            checklist=already_handled.checklist,
+            readiness=already_handled.readiness,
+        ),
+        analyses_dir,
+    )
+
+    results = service.send_manual_review_alerts(
+        [already_handled, still_needed],
+        analyses_dir=analyses_dir,
+        config_path=config_path,
+        env_path=env_path,
+    )
+
+    assert len(results) == 1
+    assert len(sent) == 1
+    assert "Still Needed" in sent[0]
+    assert "Already Handled" not in sent[0]

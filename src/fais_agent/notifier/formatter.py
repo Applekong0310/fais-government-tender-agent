@@ -9,10 +9,36 @@ from datetime import date
 from pathlib import Path
 
 from ..manual_review.models import ManualReviewDossier
+from ..manual_review.uploads import sanitize_agency_folder_name
 from ..scorer.models import OpportunityScore
 
 TOP_OPPORTUNITIES_LIMIT = 3
 TOP_MANUAL_REVIEW_LIMIT = 5
+
+# A Manual Review tender is "high-scoring" enough to warrant its own
+# immediate alert (rather than just appearing in the daily digest) at the
+# same threshold Phase 6/7 already use for "high priority" - one consistent
+# meaning for that tier across the whole system.
+MANUAL_REVIEW_ALERT_MIN_SCORE = 65
+
+# Human-readable source names for the alert message ("Website: ePerolehan")
+# - short display forms, distinct from config/tender_sources.yaml's longer
+# "name" field (e.g. "ePerolehan Tender Notice") which is meant for reports.
+SOURCE_DISPLAY_NAMES = {
+    "eperolehan": "ePerolehan",
+    "myprocurement": "MyProcurement",
+}
+
+# The standard document set almost every Malaysian government tender bundle
+# includes - generic advice on what to go download, independent of the
+# tender-specific RequirementsChecklist (CIDB/ISO/etc.) built once those
+# documents are actually read.
+STANDARD_DOCUMENTS_TO_DOWNLOAD = [
+    "RFQ",
+    "BQ / BOQ",
+    "Specification",
+    "Terms & Conditions",
+]
 
 
 def _format_estimated_codes(dossier: ManualReviewDossier) -> str:
@@ -112,6 +138,53 @@ def build_summary_message(
 
     lines.append(f"Full report: {report_path}")
 
+    return "\n".join(lines)
+
+
+def build_manual_review_alert_message(dossier: ManualReviewDossier) -> str:
+    """A single immediate alert for one high-scoring Manual Review tender -
+    separate from the daily digest's Top-5 summary, so a strong opportunity
+    doesn't wait for tomorrow's digest to get the user's attention. Tells
+    them exactly what to download and where to put it so the uploads/
+    auto-ingestion pipeline (manual_review/uploads.py) can pick it up.
+    """
+    source_name = SOURCE_DISPLAY_NAMES.get(dossier.source_id, dossier.source_id)
+    folder_name = sanitize_agency_folder_name(dossier.agency)
+
+    lines = [
+        "\U0001f3af FAIS Tender Intelligence",
+        "",
+        "Agency:",
+        dossier.agency,
+        "",
+        "Website:",
+        source_name,
+        "",
+        "Tender:",
+        dossier.title,
+        "",
+        "AI Match:",
+        f"{dossier.checklist.winning_probability}%",
+        "",
+        "Status:",
+        "⚠ Manual Download Required",
+        "",
+        "Please download:",
+    ]
+    lines.extend(f"✅ {doc}" for doc in STANDARD_DOCUMENTS_TO_DOWNLOAD)
+    lines += [
+        "",
+        "After downloading, place the files into:",
+        f"uploads/{folder_name}/",
+        "",
+        "AI will automatically:",
+        "✔ Read all documents",
+        "✔ Extract requirements",
+        "✔ Check MOF",
+        "✔ Check CIDB / ISO",
+        "✔ Generate proposal checklist",
+        "✔ Estimate winning probability",
+    ]
     return "\n".join(lines)
 
 

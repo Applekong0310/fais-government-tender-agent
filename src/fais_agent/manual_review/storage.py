@@ -38,3 +38,14 @@ def save_analysis(analysis: DocumentAnalysis, analyses_dir: Path = DEFAULT_ANALY
     with output_path.open("w", encoding="utf-8") as f:
         json.dump(analysis.to_dict(), f, indent=2, ensure_ascii=False)
     return output_path
+
+
+def analysis_exists(tender_ref: str | None, analyses_dir: Path = DEFAULT_ANALYSES_DIR) -> bool:
+    """True once a real document has already been analyzed for this tender
+    (i.e. save_analysis() has run for it) - used to avoid re-nagging a
+    tender via a Manual Review alert, or reprocessing uploads/, once it's
+    already been handled.
+    """
+    if not tender_ref:
+        return False
+    return (analyses_dir / f"{_safe_filename(tender_ref)}.json").exists()

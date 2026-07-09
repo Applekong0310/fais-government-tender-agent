@@ -48,6 +48,13 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
         download_metadata_dir=downloads_metadata_dir,
         matched_tenders_path=matched_path,
         scored_opportunities_path=scored_path,
+        # nonexistent paths - must never read the real config/.env or send a
+        # real Telegram message just because a test forgot to redirect them
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
     )
 
     assert output_path == reports_dir / "2026-07-08-executive-report.md"
@@ -123,6 +130,14 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
         download_metadata_dir=tmp_path / "downloads",
         matched_tenders_path=tmp_path / "matched_tenders.json",
         scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        # only the digest send (send_daily_report_notification) is mocked
+        # above - the new per-tender Manual Review alerts still go through
+        # the real send path, so these must stay isolated too
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
     )
 
     assert captured["report_date"] == today
@@ -157,6 +172,11 @@ def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypat
         download_metadata_dir=tmp_path / "downloads",
         matched_tenders_path=tmp_path / "matched_tenders.json",
         scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
     )
 
     assert output_path.exists()
@@ -187,6 +207,11 @@ def test_generate_daily_report_logs_each_pipeline_stage(tmp_path, monkeypatch, c
             download_metadata_dir=tmp_path / "downloads",
             matched_tenders_path=tmp_path / "matched_tenders.json",
             scored_opportunities_path=tmp_path / "scored_opportunities.json",
+            telegram_config_path=tmp_path / "notifications.yaml",
+            telegram_env_path=tmp_path / ".env",
+            manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+            manual_review_analyses_dir=tmp_path / "document_analyses",
+            uploads_dir=tmp_path / "uploads",
         )
 
     messages = " | ".join(record.message for record in caplog.records)
@@ -225,6 +250,11 @@ def test_generate_daily_report_survives_notification_error(tmp_path, monkeypatch
             download_metadata_dir=tmp_path / "downloads",
             matched_tenders_path=tmp_path / "matched_tenders.json",
             scored_opportunities_path=tmp_path / "scored_opportunities.json",
+            telegram_config_path=tmp_path / "notifications.yaml",
+            telegram_env_path=tmp_path / ".env",
+            manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+            manual_review_analyses_dir=tmp_path / "document_analyses",
+            uploads_dir=tmp_path / "uploads",
         )
 
     assert output_path.exists()

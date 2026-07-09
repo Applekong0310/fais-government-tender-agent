@@ -3,9 +3,64 @@ from pathlib import Path
 
 import requests
 
+from fais_agent.manual_review.models import (
+    ManualReviewDossier,
+    PredictedMofCode,
+    RequirementsChecklist,
+    TenderReadiness,
+)
 from fais_agent.notifier import service
 
 TODAY = date(2026, 7, 9)
+
+
+def _dossier(tender_ref="eperolehan:1"):
+    checklist = RequirementsChecklist(
+        budget=None,
+        needs_cidb=False,
+        needs_iso=False,
+        needs_presentation=False,
+        needs_company_profile=False,
+        needs_bank_guarantee=False,
+        needs_past_experience=False,
+        needs_technical_proposal=False,
+        winning_probability=40,
+        summary="No requirements detected yet.",
+    )
+    readiness = TenderReadiness(
+        cidb_ready=True,
+        cidb_evidence=[],
+        iso_ready=True,
+        iso_evidence=[],
+        bank_guarantee_ready=True,
+        financial_evidence=[],
+        past_experience_ready=True,
+        past_experience_evidence=[],
+        company_profile_ready=True,
+        company_profile_evidence=[],
+        overall_ready=True,
+        readiness_percentage=100,
+        gaps=[],
+        reminders=[],
+    )
+    return ManualReviewDossier(
+        source_id="eperolehan",
+        tender_ref=tender_ref,
+        title="Sample tender",
+        agency="Sample Agency",
+        detail_url=None,
+        why_manual_review="Manual review required.",
+        predicted_match_probability=40,
+        predicted_mof_codes=[
+            PredictedMofCode(code="221305", description="Stage setup", keyword_hits=["stage setup"])
+        ],
+        predicted_capabilities=["Stage setup"],
+        download_instructions="Go to the notice board.",
+        checklist=checklist,
+        readiness=readiness,
+        closing_date="20/07/2026",
+        recommended_action="Worth reviewing.",
+    )
 
 
 def _write_config(tmp_path, enabled: bool):
@@ -20,7 +75,7 @@ def _call(tmp_path, config_path, env_path):
         total_scanned=10,
         matched_count=2,
         high_priority_count=1,
-        manual_review_count=3,
+        manual_review_dossiers=[_dossier("a"), _dossier("b"), _dossier("c")],
         top_scores=[],
         report_path=Path("reports/2026-07-09-executive-report.md"),
         config_path=config_path,

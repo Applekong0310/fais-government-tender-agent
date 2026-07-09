@@ -383,9 +383,21 @@ venv\Scripts\python.exe -c "from fais_agent.manual_review import generate_manual
 
 After each daily report is generated, `generate_daily_report()` tries to send
 a short summary to Telegram - date, tenders scanned, matched tenders, high
-priority opportunities, manual review required, the top 3 opportunities, and
-the full report's file path. A failed or unconfigured Telegram send **never**
-crashes the report run - it's always a best-effort side effect.
+priority opportunities, the top 3 matched opportunities, a Manual Review
+summary, and the full report's file path. A failed or unconfigured Telegram
+send **never** crashes the report run - it's always a best-effort side effect.
+
+**Manual Review tenders get equal billing, not just matched ones.** Matched
+tenders aren't the only opportunities worth a look - a tender needing manual
+review (no automated download path) can be just as valuable, so the message
+also ranks every manual-review tender using the same AI scoring engine as
+everything else (Phase 6's `opportunity_score`, carried onto each dossier)
+and shows the **top 5** in full: Agency, Tender Title, AI Estimated Match %,
+Estimated MOF Code(s), Estimated Capabilities, Closing Date, and Recommended
+Action. To avoid spamming Telegram with a wall of text, anything beyond the
+top 5 collapses into one line - `...and X more Manual Review tenders. See
+today's Executive Report for the full list.` - where the complete set is
+always available.
 
 **Setup:**
 

@@ -7,4 +7,4 @@ telegram:
   # Set to true once TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are filled in
   # in .env. Left false by default so a fresh checkout never tries to send
   # anything until you deliberately opt in.
-  enabled: false
+  enabled: true

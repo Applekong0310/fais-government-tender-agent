@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from ..manual_review.models import ManualReviewDossier
 from ..scorer.models import OpportunityScore
 from .config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH, load_telegram_config
 from .formatter import build_summary_message
@@ -24,7 +25,7 @@ def send_daily_report_notification(
     total_scanned: int,
     matched_count: int,
     high_priority_count: int,
-    manual_review_count: int,
+    manual_review_dossiers: list[ManualReviewDossier],
     top_scores: list[OpportunityScore],
     report_path: Path,
     config_path: Path = DEFAULT_NOTIFICATIONS_CONFIG_PATH,
@@ -49,7 +50,7 @@ def send_daily_report_notification(
             total_scanned=total_scanned,
             matched_count=matched_count,
             high_priority_count=high_priority_count,
-            manual_review_count=manual_review_count,
+            manual_review_dossiers=manual_review_dossiers,
             top_scores=top_scores,
             report_path=report_path,
         )

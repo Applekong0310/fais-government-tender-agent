@@ -69,6 +69,8 @@ def generate_manual_review_dossiers(
             keyword_map=keyword_map,
             winning_probability=opportunity.opportunity_score,
             knowledge_base=knowledge_base,
+            closing_date=opportunity.closing_date,
+            recommended_action=opportunity.recommended_action,
         )
         dossiers.append(dossier)
 

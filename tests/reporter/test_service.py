@@ -128,7 +128,9 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
     assert captured["report_date"] == today
     assert captured["total_scanned"] == 2
     assert captured["matched_count"] == 1
-    assert captured["manual_review_count"] == 2
+    assert len(captured["manual_review_dossiers"]) == 2
+    for dossier in captured["manual_review_dossiers"]:
+        assert dossier.recommended_action is not None
     assert len(captured["top_scores"]) == 1
     assert captured["top_scores"][0].title == "TENDER FOR STAGE SETUP SERVICES"
     assert captured["report_path"] == output_path

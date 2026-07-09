@@ -104,6 +104,42 @@ def test_download_instructions_differ_by_source():
     )
 
 
+def test_build_dossier_carries_closing_date_and_recommended_action_when_supplied():
+    dossier = build_dossier(
+        source_id="eperolehan",
+        tender_ref="e:1",
+        title="T",
+        agency="A",
+        detail_url=None,
+        why_manual_review="x",
+        our_mof_codes=[],
+        capabilities=[],
+        keyword_map={},
+        closing_date="20/07/2026",
+        recommended_action="Worth reviewing - assess fit before committing.",
+    )
+
+    assert dossier.closing_date == "20/07/2026"
+    assert dossier.recommended_action == "Worth reviewing - assess fit before committing."
+
+
+def test_build_dossier_defaults_closing_date_and_recommended_action_to_none():
+    dossier = build_dossier(
+        source_id="eperolehan",
+        tender_ref="e:1",
+        title="T",
+        agency="A",
+        detail_url=None,
+        why_manual_review="x",
+        our_mof_codes=[],
+        capabilities=[],
+        keyword_map={},
+    )
+
+    assert dossier.closing_date is None
+    assert dossier.recommended_action is None
+
+
 def test_analyze_text_finds_exact_code_and_scores_near_certain():
     text = "This tender covers Kod Bidang 221305 for stage setup services."
     analysis = analyze_text(

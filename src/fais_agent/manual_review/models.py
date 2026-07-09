@@ -99,6 +99,8 @@ class ManualReviewDossier:
     download_instructions: str
     checklist: RequirementsChecklist
     readiness: TenderReadiness
+    closing_date: str | None = None
+    recommended_action: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

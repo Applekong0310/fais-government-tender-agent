@@ -254,6 +254,8 @@ def build_dossier(
     keyword_map: dict[str, list[str]],
     winning_probability: int | None = None,
     knowledge_base: CompanyKnowledgeBase | None = None,
+    closing_date: str | None = None,
+    recommended_action: str | None = None,
 ) -> ManualReviewDossier:
     """winning_probability should be Phase 6's real opportunity_score for
     this tender when the caller has a full TenderListing (and so can run it
@@ -261,6 +263,11 @@ def build_dossier(
     manual_review/service.py. Falls back to this function's own
     title-based match probability when the caller doesn't have that
     context (e.g. calling build_dossier() directly/in tests).
+
+    closing_date/recommended_action are likewise Phase 6's own OpportunityScore
+    fields, passed through by the same callers for the same reason (the
+    Telegram Notification Assistant's Top 5 Manual Review summary needs
+    both) - left None when no scorer context is available.
 
     knowledge_base should be a real load_knowledge_base() snapshot when the
     caller has one; falls back to EMPTY_KNOWLEDGE_BASE (an in-memory
@@ -297,6 +304,8 @@ def build_dossier(
         download_instructions=_download_instructions(source_id, title, agency, detail_url),
         checklist=checklist,
         readiness=assess_readiness(checklist, knowledge_base or EMPTY_KNOWLEDGE_BASE),
+        closing_date=closing_date,
+        recommended_action=recommended_action,
     )
 
 

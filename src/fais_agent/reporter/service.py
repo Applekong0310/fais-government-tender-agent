@@ -76,6 +76,8 @@ def _collect_manual_review_dossiers(
                 keyword_map=keyword_map,
                 winning_probability=opportunity.opportunity_score,
                 knowledge_base=knowledge_base,
+                closing_date=opportunity.closing_date,
+                recommended_action=opportunity.recommended_action,
             )
         )
     dossiers.sort(key=lambda dossier: dossier.predicted_match_probability, reverse=True)
@@ -148,7 +150,7 @@ def generate_daily_report(
             total_scanned=len(listings),
             matched_count=len(scores),
             high_priority_count=high_priority_count,
-            manual_review_count=len(manual_review_dossiers),
+            manual_review_dossiers=manual_review_dossiers,
             top_scores=scores[:3],
             report_path=output_path,
             config_path=telegram_config_path,

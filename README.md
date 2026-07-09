@@ -41,6 +41,9 @@ data/
   raw/                  Downloaded tender documents (not committed to Git)
   processed/            Working/derived data (not committed to Git)
 reports/                Generated daily reports (not committed to Git)
+logs/                   Daily run logs, e.g. daily_run.log (not committed to Git)
+scripts/                setup_scheduled_task.ps1 - registers the 9am scheduled task
+run_daily.py            One-command entry point: runs the full daily pipeline + logs it
 tests/                  Automated tests, mirroring src/fais_agent/
 docs/                   Additional documentation
 ```
@@ -443,7 +446,101 @@ print(result.sent, result.reason)
 "
 ```
 
-Not yet wired to a schedule (no automatic 9am send) - that's a later step.
+This is sent automatically as part of `generate_daily_report()` - see
+"Automating the daily run" below for how the whole pipeline (including this
+notification) is scheduled to run every morning without you starting it by
+hand.
+
+## Automating the daily run (Phase 9: Scheduling)
+
+Everything above (monitor tenders, download/record documents, match MOF
+codes, score opportunities, generate the executive report, send the
+Telegram notification) already happens inside one function call:
+`generate_daily_report()`. This phase wraps that in one command you can run
+by hand or schedule to run automatically every day at 9:00 AM.
+
+### Run it manually
+
+From the project root:
+
+```powershell
+venv\Scripts\python.exe run_daily.py
+```
+
+This runs the full pipeline once and prints progress to the console. It
+exits with code `0` on success, `1` if something in the pipeline failed
+unexpectedly (a Telegram problem never counts as a failure here - see
+"If Telegram fails" below).
+
+### Schedule it for 9:00 AM every day (Windows Task Scheduler)
+
+**Option A - the setup script (recommended):**
+
+```powershell
+.\scripts\setup_scheduled_task.ps1
+```
+
+This registers a Windows Task Scheduler task named **"FAIS Daily Tender
+Report"** that runs `venv\Scripts\python.exe run_daily.py` every day at
+9:00 AM, using this project's own folder and virtual environment. It's
+safe to re-run any time (e.g. after moving the project folder) - it just
+re-registers the task with the current paths.
+
+Useful follow-up commands (also printed by the script):
+
+```powershell
+Get-ScheduledTask -TaskName "FAIS Daily Tender Report"        # confirm it exists
+Start-ScheduledTask -TaskName "FAIS Daily Tender Report"      # run it right now, as a test
+Get-ScheduledTaskInfo -TaskName "FAIS Daily Tender Report"    # see last run time/result
+.\scripts\setup_scheduled_task.ps1 -Time "08:30"               # use a different time
+.\scripts\setup_scheduled_task.ps1 -Uninstall                  # remove the scheduled task
+```
+
+**Option B - step by step, using the Task Scheduler app (if you'd rather
+click through it yourself):**
+
+1. Press the Windows key, type **Task Scheduler**, and open it.
+2. In the right-hand panel, click **Create Basic Task...**
+3. Name it `FAIS Daily Tender Report`, click **Next**.
+4. Trigger: choose **Daily**, click **Next**, set the start time to
+   **9:00:00 AM**, click **Next**.
+5. Action: choose **Start a program**, click **Next**.
+6. In **Program/script**, browse to and select:
+   `<project folder>\venv\Scripts\python.exe`
+   (for example `C:\Users\Huawei\FAIS-Government-Agent\venv\Scripts\python.exe`)
+7. In **Add arguments**, type: `run_daily.py`
+8. In **Start in (optional)**, enter your project folder path, for example:
+   `C:\Users\Huawei\FAIS-Government-Agent`
+   (this step matters - without it, the script won't find its files)
+9. Click **Next**, review the summary, then **Finish**.
+10. To test it immediately: find the task in the Task Scheduler Library,
+    right-click it, and choose **Run**. Then check `logs\daily_run.log`
+    (see below) to confirm it worked.
+
+### Checking the logs
+
+Every run - manual or scheduled - appends to `logs\daily_run.log`, so you
+always have a record of what happened even if nobody was watching the
+screen at 9am (this file is not committed to Git; it grows locally as the
+project runs).
+
+```powershell
+Get-Content logs\daily_run.log -Tail 40
+```
+
+Each line is timestamped and shows the stage the pipeline was in
+(monitoring, matching, scoring, downloading, writing the report, sending
+the Telegram notification) so you can see exactly how far a run got and
+whether it succeeded.
+
+### If Telegram fails
+
+Sending the Telegram notification is always the *last* step, and a failure
+there (wrong credentials, Telegram unreachable, rate-limited, etc.) is
+caught and logged as a warning - it can **never** stop the executive report
+from being generated and saved. Check the log for a line like
+`Telegram notification not sent: ...` to see why, without losing that
+day's report.
 
 ## Running tests
 
@@ -473,3 +570,4 @@ This project is being built phase by phase. Current status:
 - [x] Telegram setup wizard (`run_test_telegram.py`) - verify before scheduling
 - [x] Tender Requirements Checklist (Manual Review AI dossier)
 - [x] Company knowledge base + Proposal Readiness Checker (knowledge/, with readiness %)
+- [x] Scheduling/automation (`run_daily.py`, `scripts/setup_scheduled_task.ps1`, `logs/daily_run.log`) - runs the full pipeline automatically every day at 9:00 AM

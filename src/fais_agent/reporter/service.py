@@ -2,6 +2,7 @@
 then render and save the executive report.
 """
 
+import logging
 from datetime import date
 from pathlib import Path
 
@@ -27,6 +28,8 @@ from .engine import HIGH_PRIORITY_MIN_SCORE, render_report
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REPORTS_DIR = PROJECT_ROOT / "reports"
+
+logger = logging.getLogger(__name__)
 
 
 def _collect_manual_review_dossiers(
@@ -94,27 +97,37 @@ def generate_daily_report(
     executive report to reports/YYYY-MM-DD-executive-report.md.
     """
     today = today or date.today()
+    logger.info("Daily pipeline started for %s", today.isoformat())
 
+    logger.info("Monitoring tender sources...")
     listings = fetch_all_current_listings()
     sources_by_id = {source.id: source for source in load_tender_sources()}
+    logger.info("Fetched %d tender listing(s).", len(listings))
 
     our_mof_codes = load_mof_codes()
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
     agency_preferences = load_agency_preferences()
     knowledge_base = load_knowledge_base(knowledge_dir)
+
+    logger.info("Matching tenders against MOF codes...")
     matches = match_tenders(listings, our_mof_codes, keyword_map)
     matches_by_ref = {match.tender_ref: match for match in matches}
     matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
+    logger.info("%d tender(s) scored above zero on matching.", len([m for m in matches if m.score > 0]))
 
+    logger.info("Scoring opportunities...")
     scores = score_matches(matches)
     scores.sort(key=lambda score: score.opportunity_score, reverse=True)
     scorer_storage.save_scores(scores, scored_opportunities_path)
+    logger.info("Scored %d opportunity/opportunities.", len(scores))
 
+    logger.info("Attempting document downloads and building manual review dossiers...")
     manual_review_dossiers = _collect_manual_review_dossiers(
         listings, matches_by_ref, sources_by_id, raw_data_dir, download_metadata_dir,
         our_mof_codes, capabilities, keyword_map, agency_preferences, knowledge_base,
     )
+    logger.info("%d tender(s) flagged for manual review.", len(manual_review_dossiers))
 
     report_text = render_report(
         report_date=today,
@@ -126,18 +139,27 @@ def generate_daily_report(
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / f"{today.isoformat()}-executive-report.md"
     output_path.write_text(report_text, encoding="utf-8")
+    logger.info("Executive report written to %s", output_path)
 
     high_priority_count = len([s for s in scores if s.opportunity_score >= HIGH_PRIORITY_MIN_SCORE])
-    send_daily_report_notification(
-        report_date=today,
-        total_scanned=len(listings),
-        matched_count=len(scores),
-        high_priority_count=high_priority_count,
-        manual_review_count=len(manual_review_dossiers),
-        top_scores=scores[:3],
-        report_path=output_path,
-        config_path=telegram_config_path,
-        env_path=telegram_env_path,
-    )
+    try:
+        notification_result = send_daily_report_notification(
+            report_date=today,
+            total_scanned=len(listings),
+            matched_count=len(scores),
+            high_priority_count=high_priority_count,
+            manual_review_count=len(manual_review_dossiers),
+            top_scores=scores[:3],
+            report_path=output_path,
+            config_path=telegram_config_path,
+            env_path=telegram_env_path,
+        )
+        if notification_result.sent:
+            logger.info("Telegram notification sent.")
+        else:
+            logger.warning("Telegram notification not sent: %s", notification_result.reason)
+    except Exception as exc:  # noqa: BLE001 - a notification problem must never fail the report
+        logger.warning("Telegram notification raised an unexpected error: %s", exc)
 
+    logger.info("Daily pipeline finished successfully for %s", today.isoformat())
     return output_path

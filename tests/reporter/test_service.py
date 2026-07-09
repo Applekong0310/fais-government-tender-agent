@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 
 from fais_agent.matcher.engine import match_tender
@@ -158,3 +159,72 @@ def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypat
 
     assert output_path.exists()
     assert output_path.name.endswith("-executive-report.md")
+
+
+def test_generate_daily_report_logs_each_pipeline_stage(tmp_path, monkeypatch, caplog):
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+    monkeypatch.setattr(
+        service,
+        "fetch_all_current_listings",
+        lambda: [_listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305")],
+    )
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {"221305": ["stage setup"]})
+
+    with caplog.at_level(logging.INFO, logger="fais_agent.reporter.service"):
+        service.generate_daily_report(
+            today=date(2026, 7, 9),
+            output_dir=tmp_path / "reports",
+            raw_data_dir=tmp_path / "raw",
+            download_metadata_dir=tmp_path / "downloads",
+            matched_tenders_path=tmp_path / "matched_tenders.json",
+            scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        )
+
+    messages = " | ".join(record.message for record in caplog.records)
+    assert "Daily pipeline started" in messages
+    assert "Fetched 1 tender listing(s)" in messages
+    assert "Scored 1 opportunity" in messages
+    assert "Executive report written to" in messages
+    assert "Daily pipeline finished successfully" in messages
+
+
+def test_generate_daily_report_survives_notification_error(tmp_path, monkeypatch, caplog):
+    """A Telegram/notification failure must never stop the report from being
+    generated and returned - even an unexpected exception from the
+    notification call itself must be swallowed, not just a graceful
+    NotificationResult(sent=False, ...).
+    """
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
+    monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
+    monkeypatch.setattr(service, "load_mof_codes", lambda: [])
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+
+    def broken_notify(**kwargs):
+        raise ConnectionError("Telegram API unreachable")
+
+    monkeypatch.setattr(service, "send_daily_report_notification", broken_notify)
+
+    with caplog.at_level(logging.WARNING, logger="fais_agent.reporter.service"):
+        output_path = service.generate_daily_report(
+            today=date(2026, 7, 9),
+            output_dir=tmp_path / "reports",
+            raw_data_dir=tmp_path / "raw",
+            download_metadata_dir=tmp_path / "downloads",
+            matched_tenders_path=tmp_path / "matched_tenders.json",
+            scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        )
+
+    assert output_path.exists()
+    messages = " | ".join(record.message for record in caplog.records)
+    assert "Telegram notification raised an unexpected error" in messages

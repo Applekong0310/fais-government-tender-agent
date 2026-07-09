@@ -23,6 +23,10 @@ data/scored_opportunities.json
 reports/*
 !reports/.gitkeep
 
+# Daily run logs (regenerated every run, not source code)
+logs/*
+!logs/.gitkeep
+
 # Company knowledge base documents (CIDB/ISO certs, financial statements,
 # staff CVs, client references, etc.) - real, often sensitive company
 # documents, never committed. Only each folder's README.md is kept.

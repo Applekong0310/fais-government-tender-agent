@@ -1,5 +1,14 @@
 """Orchestrates the Manual Review AI assistant: building dossiers for tenders
 that need manual review, and analyzing documents once you upload one.
+
+Note: load_scoring_context/score_opportunity are imported from
+fais_agent.scorer LAZILY (inside the functions below), not at module top -
+scorer/models.py now imports manual_review.models (for the
+RequirementsChecklist/TenderReadiness types OpportunityScore carries), so a
+top-level "from ..scorer... import ..." here would create a real circular
+import (scorer -> manual_review -> scorer). Deferring the import to call
+time breaks the cycle: by the time these functions actually run, both
+packages have already finished loading.
 """
 
 from pathlib import Path
@@ -8,14 +17,13 @@ from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
 from ..knowledge import DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
+from ..matcher.config import load_event_taxonomy, load_negative_keywords
 from ..matcher.engine import match_tender
 from ..matcher.models import MATCH_TYPE_EXACT_MOF_CODE
 from ..matcher.relevance import assess_relevance
 from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
-from ..scorer.config import load_agency_preferences
-from ..scorer.engine import score_opportunity
 from . import storage
 from .engine import analyze_text, build_dossier
 from .models import DocumentAnalysis, ManualReviewDossier
@@ -36,14 +44,19 @@ def generate_manual_review_dossiers(
     cleaning, security services - not our scope) is excluded rather than
     surfaced for a human to filter out manually.
     """
+    from ..scorer.config import load_scoring_context  # noqa: E402 (lazy - see module docstring)
+    from ..scorer.engine import score_opportunity  # noqa: E402 (lazy - see module docstring)
+
     listings = fetch_all_current_listings()
     sources_by_id = {source.id: source for source in load_tender_sources()}
 
     our_mof_codes = load_mof_codes()
     capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
-    agency_preferences = load_agency_preferences()
+    negative_keywords = load_negative_keywords()
+    event_taxonomy = load_event_taxonomy()
     knowledge_base = load_knowledge_base(knowledge_dir)
+    context = load_scoring_context(knowledge_dir=knowledge_dir)
 
     dossiers = []
     for listing in listings:
@@ -55,15 +68,18 @@ def generate_manual_review_dossiers(
         if record.document_download_status != STATUS_MANUAL_REVIEW_NEEDED:
             continue
 
-        # Winning Probability reuses Phase 6's own opportunity_score (MOF
-        # match + capability fit + category fit + closing-date urgency,
-        # etc.) rather than a second, separate estimate.
-        match = match_tender(listing, our_mof_codes, keyword_map)
-        opportunity = score_opportunity(match, capabilities, keyword_map, agency_preferences)
+        # Winning Probability reuses Phase 6's own opportunity_score (all
+        # 10 scoring factors, closing-date urgency, etc.) rather than a
+        # second, separate estimate.
+        match = match_tender(listing, our_mof_codes, keyword_map, negative_keywords)
+        opportunity = score_opportunity(match, context)
 
         relevance = assess_relevance(
-            listing.title, listing.agency,
+            listing.title,
+            listing.agency,
             has_exact_mof_match=match.match_type == MATCH_TYPE_EXACT_MOF_CODE,
+            negative_keywords=negative_keywords,
+            event_taxonomy=event_taxonomy,
         )
         if not relevance.qualifies_for_manual_review:
             continue

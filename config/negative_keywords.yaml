@@ -1,0 +1,40 @@
+# Keywords that indicate a tender is NOT event-services work, even if it
+# also contains an event-related word - these take priority over any
+# positive signal (except an authoritative exact MOF code match).
+#
+# Moved here from a hardcoded Python list in matcher/relevance.py so the
+# business owner can tune this list without touching code, the same way
+# tender_keywords.yaml/agency_preferences.yaml already work. Matching is
+# word-boundary-aware (see matcher/relevance.py's _contains_keyword) -
+# added specifically after a real production false positive where the
+# generic keyword "tent" matched as a naive substring inside the Malay
+# word "ketenteraman" (public order/security). Word-boundary matching
+# means a bare substring check can never repeat that mistake here either.
+#
+# Expanded per the 10-factor redesign brief with terms that weren't
+# covered before: "grass cutting" (previously only the Malay "rumput"),
+# "vehicle maintenance", "office furniture" (distinct from our own
+# furniture-RENTAL scope, MOF code 221501), and "laboratory equipment".
+
+negative_keywords:
+  - pakaian
+  - uniform
+  - jahit
+  - keselamatan
+  - pembersihan
+  - mencuci
+  - rumput
+  - "grass cutting"
+  - sampah
+  - longkang
+  - "makanan mentah"
+  - "bekalan makanan"
+  - "penyelenggaraan bangunan"
+  - repair
+  - maintenance
+  - "vehicle maintenance"
+  - construction
+  - "medical supply"
+  - "security service"
+  - "office furniture"
+  - "laboratory equipment"

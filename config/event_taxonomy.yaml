@@ -1,0 +1,122 @@
+# Event-industry concept taxonomy for Factor 4 (Event Industry Semantic
+# Understanding) and the matcher's Tier B/C relevance tiering.
+#
+# Replaces the old flat POSITIVE_EVENT_KEYWORDS list (matcher/relevance.py)
+# with keywords GROUPED BY CONCEPT. This matters for scoring: event_score
+# now counts the number of DISTINCT CATEGORIES a tender's title/agency
+# text hits, not the raw number of individual keyword hits - so a title
+# stuffed with near-synonyms of the same concept ("majlis", "majlis
+# rasmi") no longer artificially inflates the score the way three
+# separate keyword hits used to. A tender genuinely spanning two
+# different concepts (e.g. a roadshow AND branding/signage) still scores
+# as a stronger match than one narrowly about only one thing - which is
+# the correct real-world signal for FAIS's actual multi-service scope.
+#
+# Every keyword that was in the old flat list is preserved here somewhere
+# - nothing was dropped, only reorganized. New keywords were added to
+# cover the broader event-service vocabulary requested in the 10-factor
+# redesign brief (Official Ceremony, Government Campaign, Community
+# Programme, Protocol/VIP Event, Printing, Branding, Creative Production,
+# Corporate Gifts, Rental Equipment, Live Streaming, Registration) - all
+# of these map onto capabilities/MOF codes FAIS already holds
+# (config/capabilities.yaml, config/mof_codes.yaml), nothing invented.
+
+categories:
+  event_management_general:
+    keywords:
+      - "event management"
+      - "pengurusan acara"
+      - penganjuran
+      - majlis
+
+  official_ceremony_protocol:
+    keywords:
+      - "official ceremony"
+      - "majlis rasmi"
+      - "majlis perasmian"
+      - istiadat
+      - "protocol event"
+      - "vip event"
+      - sambutan
+      - launching
+      - pelancaran
+
+  conference_seminar_workshop:
+    keywords:
+      - conference
+      - persidangan
+      - seminar
+      - workshop
+      - bengkel
+      - symposium
+
+  roadshow_exhibition_booth:
+    keywords:
+      - roadshow
+      - exhibition
+      - pameran
+      - booth
+      - reruai
+      - expo
+
+  festival_carnival:
+    keywords:
+      - carnival
+      - karnival
+      - festival
+      - jelajah
+
+  government_community_campaign:
+    keywords:
+      - campaign
+      - kempen
+      - "community programme"
+      - "community program"
+      - "program komuniti"
+
+  tourism_promotion:
+    keywords:
+      - "tourism promotion"
+      - "promosi pelancongan"
+
+  audio_visual_stage_production:
+    keywords:
+      - "audio visual"
+      - "sistem bunyi"
+      - "pa system"
+      - "led screen"
+      - led
+      - stage
+      - pentas
+      - backdrop
+
+  photography_video_streaming:
+    keywords:
+      - photography
+      - fotografi
+      - videography
+      - "rakaman video"
+      - "live streaming"
+      - "siaran langsung"
+
+  print_branding_creative:
+    keywords:
+      - printing
+      - percetakan
+      - branding
+      - penjenamaan
+      - "creative production"
+      - "reka bentuk kreatif"
+
+  registration_gifts_rental:
+    keywords:
+      - registration
+      - pendaftaran
+      - souvenir
+      - cenderamata
+      - "corporate gift"
+      - "hadiah korporat"
+      - "rental equipment"
+      - "sewaan peralatan"
+      - decoration
+      - hiasan

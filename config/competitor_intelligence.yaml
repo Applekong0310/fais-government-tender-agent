@@ -1,0 +1,25 @@
+# Optional input to the opportunity scoring engine's Factor 7 (Estimated
+# Competition), mirroring agency_preferences.yaml's pattern: empty by
+# default, since no real competitor intelligence data exists yet (that
+# depends on the not-yet-built Competitor Intelligence Agent / Award
+# Result Agent - see README "Status"). Fill in as you learn which
+# competitors typically bid on which MOF codes/agencies.
+#
+# NEVER fabricate a competitor name, win rate, or strength/weakness note
+# that isn't entered here - src/fais_agent/intelligence/competitor_intelligence.py
+# falls back to an honestly-labeled heuristic (niche MOF code + high
+# estimated value = fewer likely bidders) or a plain "not available yet"
+# note when nothing below applies, exactly like today's agency_history
+# factor already does for agency_preferences.yaml.
+
+known_competitors: []
+# - name: "Example Events Sdn Bhd"
+#   mof_codes: ["221305", "221304"]
+#   agencies_observed: ["KEMENTERIAN PELANCONGAN"]
+#   notes: "Frequently bids on stage/AV tenders from this ministry."
+
+# Optional manual override: MOF codes you know are niche (few registered
+# bidders competing) or crowded (many bidders competing). Substring-matched
+# against a tender's matched MOF code(s).
+low_competition_mof_codes: []
+high_competition_mof_codes: []

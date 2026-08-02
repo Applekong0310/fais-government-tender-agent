@@ -38,6 +38,7 @@ class TenderMatch:
     detail_url: str | None = None
     category: str | None = None
     matched_mof_codes: list[str] = field(default_factory=list)
+    advertised_date: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

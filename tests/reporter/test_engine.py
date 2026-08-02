@@ -12,37 +12,6 @@ from fais_agent.scorer.models import OpportunityScore
 TODAY = date(2026, 7, 8)
 
 
-def _score(**overrides):
-    defaults = dict(
-        source_id="myprocurement",
-        tender_ref="myprocurement:1",
-        title="Sample Tender",
-        agency="Sample Agency",
-        match_type="exact_mof_code",
-        matched_mof_code="221305",
-        matched_mof_codes=["221305"],
-        matched_mof_description="Stage / exhibition / carnival / event setup",
-        match_reason="Exact MOF code match: 221305 (Stage / exhibition / carnival / event setup).",
-        category="Perkhidmatan",
-        closing_date="15/07/2026",
-        days_remaining=7,
-        detail_url="https://example.com/tender/1",
-        factor_scores={"exact_mof_match": 100},
-        opportunity_score=90,
-        star_rating="★★★★★",
-        tier_label="Must Bid",
-        risk_level="low",
-        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
-        score_reason="Overall opportunity score 90/100.",
-        estimated_value=None,
-        positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
-        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
-        competitors_note="Not available - no competitor intelligence data has been collected yet.",
-    )
-    defaults.update(overrides)
-    return OpportunityScore(**defaults)
-
-
 def _checklist(**overrides):
     defaults = dict(
         budget="RM 50,000.00",
@@ -79,6 +48,43 @@ def _readiness(**overrides):
     )
     defaults.update(overrides)
     return TenderReadiness(**defaults)
+
+
+def _score(**overrides):
+    defaults = dict(
+        source_id="myprocurement",
+        tender_ref="myprocurement:1",
+        title="Sample Tender",
+        agency="Sample Agency",
+        match_type="exact_mof_code",
+        matched_mof_code="221305",
+        matched_mof_codes=["221305"],
+        matched_mof_description="Stage / exhibition / carnival / event setup",
+        match_reason="Exact MOF code match: 221305 (Stage / exhibition / carnival / event setup).",
+        category="Perkhidmatan",
+        closing_date="15/07/2026",
+        days_remaining=7,
+        detail_url="https://example.com/tender/1",
+        factor_scores={"exact_mof_match": 100, "estimated_profitability": 70},
+        opportunity_score=90,
+        star_rating="★★★★★",
+        tier_label="MUST BID",
+        risk_level="low",
+        recommended_action="MUST BID - strong win probability. Prepare and submit a bid as a priority.",
+        score_reason="Overall opportunity score 90/100 - exact MOF match 100/100 (20% weight).",
+        estimated_value=None,
+        estimated_value_numeric=None,
+        positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
+        negative_risks=["Limited historical data for this agency yet."],
+        competitors_note="Not available - no competitor intelligence data has been collected yet.",
+        agency_intelligence_note="Insufficient historical data yet (0 observations).",
+        historical_pattern_note="Insufficient historical data yet (0 similar tenders found).",
+        profitability_note="Tender value not stated - estimated qualitatively.",
+        checklist=_checklist(),
+        readiness=_readiness(overall_ready=True, readiness_percentage=100, gaps=[]),
+    )
+    defaults.update(overrides)
+    return OpportunityScore(**defaults)
 
 
 def _manual_review_dossier(**overrides):
@@ -129,12 +135,13 @@ def test_render_report_all_sections_present():
 
     for heading in [
         "# Executive Summary",
+        "# Executive Verdict",
+        "# What To Do Today",
         "# Top Opportunities",
         "# Medium Opportunities",
         "# Low Opportunities",
         "# Closing Soon",
         "# Manual Review Required",
-        "# AI Recommendations",
     ]:
         assert heading in report
 
@@ -148,7 +155,7 @@ def test_manual_review_block_includes_all_required_fields():
     dossier = _manual_review_dossier()
     report = render_report(TODAY, total_scanned=5, scores=[], manual_review_dossiers=[dossier])
 
-    manual_section = report.split("# Manual Review Required")[1].split("# AI Recommendations")[0]
+    manual_section = report.split("# Manual Review Required")[1]
     assert "**Government Agency:** Sample Agency" in manual_section
     assert "**Why it is still worth reviewing:** Requires manual check." in manual_section
     assert "**Predicted MOF code(s):** 221305 (Stage setup) - matched on: stage" in manual_section
@@ -191,14 +198,19 @@ def test_top_opportunity_block_includes_all_required_fields():
     assert "**Website:** myprocurement" in report
     assert "**Closing Date:**" in report
     assert "**Estimated Value:** Not stated" in report
-    assert "**Winning Probability:** 90% (★★★★★ Must Bid)" in report
+    assert "**Winning Probability:** 90% (★★★★★ MUST BID)" in report
+    assert "**Score Breakdown:**" in report
     assert "**Matching MOF Code(s):** 221305" in report
     assert "**Why it matched:** Exact MOF code match" in report
     assert "**Positive Reasons:**" in report
     assert "**Negative Risks:**" in report
     assert "**Competitors likely to bid:**" in report
+    assert "**Agency Intelligence:**" in report
+    assert "**Similar Historical Tenders:**" in report
+    assert "**Profitability Estimate:**" in report
+    assert "**Proposal Readiness:** Ready (100%)" in report
     assert "**Risk Level:** Low" in report
-    assert "**Recommended Action:** Must Bid" in report
+    assert "**Recommended Action:** MUST BID" in report
 
 
 def test_closing_soon_includes_only_tenders_within_seven_days():
@@ -227,7 +239,7 @@ def test_already_closed_tender_excluded_from_closing_soon():
     assert "No opportunities are closing within" in closing_soon_section
 
 
-def test_ai_recommendations_mentions_urgent_and_manual_review_counts():
+def test_what_to_do_today_mentions_urgent_and_manual_review_counts():
     urgent = _score(days_remaining=2, closing_date="10/07/2026")
     report = render_report(
         TODAY,
@@ -239,37 +251,58 @@ def test_ai_recommendations_mentions_urgent_and_manual_review_counts():
         ],
     )
 
-    ai_section = report.split("# AI Recommendations")[1]
-    assert "tender(s) close within 7 days" in ai_section
-    assert "2 tender document(s) require manual review" in ai_section
+    section = report.split("# What To Do Today")[1].split("# Top Opportunities")[0]
+    assert "tender(s) close within 7 days" in section
+    assert "2 tender document(s) require manual review" in section
 
 
-def test_ai_recommendations_lists_low_priority_as_ignorable():
+def test_what_to_do_today_lists_low_priority_as_ignorable():
     low = _score(opportunity_score=20, star_rating="★☆☆☆☆", days_remaining=30)
     report = render_report(TODAY, total_scanned=5, scores=[low], manual_review_dossiers=[])
 
-    ai_section = report.split("# AI Recommendations")[1]
-    assert "Which opportunities can be ignored?" in ai_section
-    assert "Sample Tender" in ai_section
+    section = report.split("# What To Do Today")[1].split("# Top Opportunities")[0]
+    assert "**What should we ignore?**" in section
+    assert "Sample Tender" in section
+
+
+def test_what_to_do_today_flags_readiness_gap_as_something_to_prepare():
+    not_ready = _score(readiness=_readiness())  # overall_ready=False by default
+    report = render_report(TODAY, total_scanned=5, scores=[not_ready], manual_review_dossiers=[])
+
+    section = report.split("# What To Do Today")[1].split("# Top Opportunities")[0]
+    assert "**What should we prepare?**" in section
+    assert "proposal-readiness gap" in section
+
+
+def test_what_to_do_today_answers_all_four_fixed_questions():
+    report = render_report(TODAY, total_scanned=5, scores=[_score()], manual_review_dossiers=[])
+    section = report.split("# What To Do Today")[1].split("# Top Opportunities")[0]
+
+    assert "**What should we bid today?**" in section
+    assert "**What should we ignore?**" in section
+    assert "**What should we prepare?**" in section
+    assert "**What is today's biggest opportunity?**" in section
 
 
 def test_executive_verdict_says_yes_for_a_strong_top_opportunity():
-    strong = _score(opportunity_score=90, tier_label="Must Bid")
+    strong = _score(opportunity_score=90, tier_label="MUST BID", risk_level="low")
     report = render_report(TODAY, total_scanned=5, scores=[strong], manual_review_dossiers=[])
 
-    verdict_section = report.split("# Executive Verdict")[1]
+    verdict_section = report.split("# Executive Verdict")[1].split("# What To Do Today")[0]
     assert "**Would I bid?** YES" in verdict_section
     assert "**Why?**" in verdict_section
-    assert "**Expected profit opportunity:**" in verdict_section
-    assert "**Expected difficulty:**" in verdict_section
-    assert "**Strategic recommendation:**" in verdict_section
+    assert "**Commercial opportunity:**" in verdict_section
+    assert "**Commercial risk:**" in verdict_section
+    assert "**Operational risk:**" in verdict_section
+    assert "**Preparation effort:**" in verdict_section
+    assert "**Estimated ROI:**" in verdict_section
 
 
 def test_executive_verdict_says_no_for_a_weak_top_opportunity():
-    weak = _score(opportunity_score=35, tier_label="Low Priority", match_type="keyword")
+    weak = _score(opportunity_score=35, tier_label="IGNORE", match_type="keyword")
     report = render_report(TODAY, total_scanned=5, scores=[weak], manual_review_dossiers=[])
 
-    verdict_section = report.split("# Executive Verdict")[1]
+    verdict_section = report.split("# Executive Verdict")[1].split("# What To Do Today")[0]
     assert "**Would I bid?** NO" in verdict_section
 
 
@@ -277,7 +310,7 @@ def test_executive_verdict_falls_back_to_manual_review_when_no_matches():
     dossier = _manual_review_dossier(checklist=_checklist(winning_probability=55))
     report = render_report(TODAY, total_scanned=5, scores=[], manual_review_dossiers=[dossier])
 
-    verdict_section = report.split("# Executive Verdict")[1]
+    verdict_section = report.split("# Executive Verdict")[1].split("# What To Do Today")[0]
     assert "Manual review tender" in verdict_section
     assert "hasn't been reviewed yet" in verdict_section
 
@@ -285,6 +318,6 @@ def test_executive_verdict_falls_back_to_manual_review_when_no_matches():
 def test_executive_verdict_says_no_when_nothing_found_at_all():
     report = render_report(TODAY, total_scanned=5, scores=[], manual_review_dossiers=[])
 
-    verdict_section = report.split("# Executive Verdict")[1]
+    verdict_section = report.split("# Executive Verdict")[1].split("# What To Do Today")[0]
     assert "**Would I bid?** NO" in verdict_section
     assert "No relevant opportunities were found today." in verdict_section

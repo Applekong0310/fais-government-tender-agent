@@ -1,0 +1,155 @@
+# Maps every capability id in config/capabilities.yaml to the MOF code(s)
+# it serves and the real English+Malay keywords a tender is actually
+# likely to use for it.
+#
+# Replaces the old naive check in scorer/engine.py ("does the capability's
+# bare English `name` field, e.g. 'Audio visual', appear as a literal
+# substring in the tender text?") which barely ever fired because real
+# tender titles are mostly Malay government procurement wording, not the
+# short English capability labels used for internal bookkeeping.
+#
+# Every id in capabilities.yaml MUST have an entry here - a missing id
+# silently means that capability can never contribute to
+# Factor 2 (Business Capability Match). mof_codes: [] is valid for a
+# capability that isn't tied to one specific registered code.
+
+capability_concept_map:
+  event_management:
+    mof_codes: ["221305"]
+    keywords: ["event management", "pengurusan acara", "penganjuran acara"]
+
+  exhibition_setup:
+    mof_codes: ["221305"]
+    keywords: ["exhibition setup", "pameran", "booth setup"]
+
+  roadshow:
+    mof_codes: ["221305"]
+    keywords: ["roadshow", "jelajah"]
+
+  conference_seminar:
+    mof_codes: ["221305"]
+    keywords: ["conference", "persidangan", "seminar"]
+
+  booth_setup:
+    mof_codes: ["221305"]
+    keywords: ["booth setup", "reruai", "pembinaan gerai"]
+
+  stage_setup:
+    mof_codes: ["221305"]
+    keywords: ["stage setup", "pentas", "pembinaan pentas"]
+
+  carnival_festival_setup:
+    mof_codes: ["221305"]
+    keywords: ["carnival setup", "karnival", "festival setup", "festival"]
+
+  audio_visual:
+    mof_codes: ["221304"]
+    keywords: ["audio visual", "sistem bunyi", "peralatan av"]
+
+  pa_system:
+    mof_codes: ["221511"]
+    keywords: ["pa system", "sistem siaraya", "sound system"]
+
+  photography:
+    mof_codes: ["221303"]
+    keywords: ["photography", "fotografi", "jurugambar"]
+
+  videography_recording:
+    mof_codes: ["221302"]
+    keywords: ["videography", "rakaman video", "live streaming", "siaran langsung"]
+
+  decoration:
+    mof_codes: ["221402"]
+    keywords: ["road decoration", "area decoration", "hiasan kawasan", "hiasan"]
+
+  interior_decoration:
+    mof_codes: ["221401"]
+    keywords: ["interior decoration", "hiasan dalaman", "backdrop"]
+
+  furniture_rental:
+    mof_codes: ["221501"]
+    keywords: ["furniture rental", "sewaan perabot", "sewaan peralatan"]
+
+  souvenir_gifts:
+    mof_codes: ["030201"]
+    keywords: ["souvenir", "cenderamata", "hadiah korporat", "corporate gift"]
+
+  signboard_branding:
+    mof_codes: ["010401"]
+    keywords: ["signboard", "papan tanda", "penjenamaan", "branding"]
+
+  advertising_media:
+    mof_codes: ["222009"]
+    keywords: ["advertising media", "media pengiklanan", "pengiklanan"]
+
+  food_beverage_support:
+    mof_codes: []
+    keywords: ["food and beverage support", "katering acara"]
+
+  government_event_management:
+    mof_codes: ["221305"]
+    keywords: ["government event", "majlis kerajaan", "acara kerajaan"]
+
+  corporate_event:
+    mof_codes: ["221305"]
+    keywords: ["corporate event", "acara korporat", "majlis korporat"]
+
+  brand_activation:
+    mof_codes: ["221305", "010401"]
+    keywords: ["brand activation", "aktivasi jenama"]
+
+  tourism_promotion:
+    mof_codes: ["221305", "222009"]
+    keywords: ["tourism promotion", "promosi pelancongan"]
+
+  protocol_event:
+    mof_codes: ["221305"]
+    keywords: ["protocol event", "majlis istiadat", "protokol"]
+
+  vip_event:
+    mof_codes: ["221305"]
+    keywords: ["vip event", "majlis vip", "sambutan vip"]
+
+  official_ceremony:
+    mof_codes: ["221305"]
+    keywords: ["official ceremony", "majlis rasmi", "majlis perasmian"]
+
+  community_engagement:
+    mof_codes: ["221305"]
+    keywords: ["community engagement", "program komuniti", "penglibatan komuniti"]
+
+  university_event:
+    mof_codes: ["221305"]
+    keywords: ["university event", "acara universiti", "program ipt"]
+
+  led_screen:
+    mof_codes: ["221304"]
+    keywords: ["led screen", "skrin led"]
+
+  stage_production:
+    mof_codes: ["221305"]
+    keywords: ["stage production", "produksi pentas"]
+
+  booth_fabrication:
+    mof_codes: ["221305"]
+    keywords: ["booth fabrication", "fabrikasi gerai"]
+
+  registration_system:
+    mof_codes: ["221305"]
+    keywords: ["registration system", "sistem pendaftaran", "pendaftaran acara"]
+
+  live_streaming:
+    mof_codes: ["221302"]
+    keywords: ["live streaming", "siaran langsung"]
+
+  creative_design:
+    mof_codes: ["010401"]
+    keywords: ["creative design", "reka bentuk kreatif", "creative production"]
+
+  printing:
+    mof_codes: ["010401"]
+    keywords: ["printing", "percetakan"]
+
+  rental_equipment:
+    mof_codes: ["221501"]
+    keywords: ["rental equipment", "sewaan peralatan", "peralatan acara"]

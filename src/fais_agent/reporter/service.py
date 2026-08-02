@@ -10,10 +10,11 @@ from ..awards import DEFAULT_AWARDS_PATH, load_awards
 from ..downloader import metadata_store as download_metadata_store
 from ..downloader.models import STATUS_MANUAL_REVIEW_NEEDED
 from ..downloader.service import DEFAULT_RAW_DATA_DIR, process_listing
-from ..knowledge import CompanyKnowledgeBase, DEFAULT_KNOWLEDGE_DIR, load_knowledge_base
+from ..intelligence import history_store as intelligence_history_store
+from ..knowledge import DEFAULT_KNOWLEDGE_DIR
 from ..manual_review import storage as manual_review_storage
-from ..manual_review.engine import assess_readiness, build_dossier, build_requirements_checklist
-from ..manual_review.models import ManualReviewDossier, TenderReadiness
+from ..manual_review.engine import build_dossier
+from ..manual_review.models import ManualReviewDossier
 from ..manual_review.uploads import DEFAULT_UPLOADS_DIR, process_uploads_folder
 from ..matcher import storage as matcher_storage
 from ..matcher.engine import match_tenders
@@ -28,9 +29,9 @@ from ..matcher.service import fetch_all_current_listings
 from ..monitor.sources import load_tender_sources
 from ..notifier.config import DEFAULT_ENV_PATH, DEFAULT_NOTIFICATIONS_CONFIG_PATH
 from ..notifier.service import send_daily_report_notification, send_manual_review_alerts
-from ..profile import load_capabilities, load_mof_codes, load_tender_keywords
+from ..profile import load_mof_codes, load_tender_keywords
 from ..scorer import storage as scorer_storage
-from ..scorer.config import load_agency_preferences
+from ..scorer.config import ScoringContext, load_scoring_context
 from ..scorer.engine import score_opportunity
 from ..scorer.models import OpportunityScore
 from ..scorer.service import score_matches
@@ -64,10 +65,8 @@ def _collect_manual_review_dossiers(
     raw_data_dir: Path,
     metadata_dir: Path,
     our_mof_codes,
-    capabilities,
     keyword_map,
-    agency_preferences,
-    knowledge_base: CompanyKnowledgeBase,
+    context: ScoringContext,
 ) -> list[ManualReviewDossier]:
     """Builds a Manual Review AI dossier for every listing that needs manual
     document review AND clears the relevance bar for FAIS's event-services
@@ -92,14 +91,17 @@ def _collect_manual_review_dossiers(
         if record.document_download_status != STATUS_MANUAL_REVIEW_NEEDED:
             continue
 
-        # Winning Probability reuses Phase 6's own opportunity_score rather
-        # than a second, separate estimate.
+        # Winning Probability reuses Phase 6's own opportunity_score (now
+        # the full 10-factor model) rather than a second, separate estimate.
         match = matches_by_ref[listing.tender_ref]
-        opportunity = score_opportunity(match, capabilities, keyword_map, agency_preferences)
+        opportunity = score_opportunity(match, context)
 
         relevance = assess_relevance(
-            listing.title, listing.agency,
+            listing.title,
+            listing.agency,
             has_exact_mof_match=match.match_type == MATCH_TYPE_EXACT_MOF_CODE,
+            negative_keywords=context.negative_keywords,
+            event_taxonomy=context.event_taxonomy,
         )
         if not relevance.qualifies_for_manual_review:
             excluded_count += 1
@@ -118,10 +120,10 @@ def _collect_manual_review_dossiers(
                 detail_url=record.detail_url,
                 why_manual_review=record.error_message or "Manual review required.",
                 our_mof_codes=our_mof_codes,
-                capabilities=capabilities,
+                capabilities=context.capabilities,
                 keyword_map=keyword_map,
                 winning_probability=opportunity.opportunity_score,
-                knowledge_base=knowledge_base,
+                knowledge_base=context.knowledge_base,
                 closing_date=opportunity.closing_date,
                 recommended_action=opportunity.recommended_action,
                 relevance=relevance,
@@ -135,24 +137,6 @@ def _collect_manual_review_dossiers(
             excluded_count, excluded_negative_keyword_count, excluded_weak_signal_count,
         )
     return dossiers
-
-
-def _build_opportunity_readiness(
-    top_scores: list[OpportunityScore], knowledge_base: CompanyKnowledgeBase
-) -> list[TenderReadiness]:
-    """Estimates Proposal Readiness for each of the best-scoring opportunities,
-    the same way a Manual Review dossier's readiness is estimated (title +
-    agency text run through build_requirements_checklist/assess_readiness) -
-    necessary because a high-scoring opportunity doesn't always have a
-    dossier (e.g. MyProcurement's summary PDF already auto-downloaded, so no
-    manual review was ever needed for it).
-    """
-    readiness_list = []
-    for score in top_scores:
-        haystack = f"{score.title} {score.agency}"
-        checklist = build_requirements_checklist(haystack, score.opportunity_score)
-        readiness_list.append(assess_readiness(checklist, knowledge_base))
-    return readiness_list
 
 
 def generate_daily_report(
@@ -169,6 +153,7 @@ def generate_daily_report(
     manual_review_analyses_dir: Path = manual_review_storage.DEFAULT_ANALYSES_DIR,
     uploads_dir: Path = DEFAULT_UPLOADS_DIR,
     awards_path: Path = DEFAULT_AWARDS_PATH,
+    history_path: Path = intelligence_history_store.DEFAULT_HISTORY_PATH,
 ) -> Path:
     """Runs the full pipeline fresh (Phases 3, 5, 6, 4) and writes the
     executive report to reports/YYYY-MM-DD-executive-report.md. Also
@@ -186,13 +171,14 @@ def generate_daily_report(
     logger.info("Fetched %d tender listing(s).", len(listings))
 
     our_mof_codes = load_mof_codes()
-    capabilities = load_capabilities()
     keyword_map = load_tender_keywords()
-    agency_preferences = load_agency_preferences()
-    knowledge_base = load_knowledge_base(knowledge_dir)
+    # Loaded ONCE per run and reused for both matching (negative_keywords)
+    # and scoring (every other factor) - see scorer/config.py's
+    # ScoringContext docstring.
+    context = load_scoring_context(knowledge_dir=knowledge_dir, history_path=history_path)
 
     logger.info("Matching tenders against MOF codes...")
-    matches = match_tenders(listings, our_mof_codes, keyword_map)
+    matches = match_tenders(listings, our_mof_codes, keyword_map, context.negative_keywords)
     matches_by_ref = {match.tender_ref: match for match in matches}
     matcher_storage.save_matches([m for m in matches if m.score > 0], matched_tenders_path)
     exact_match_count = len([m for m in matches if m.match_type == MATCH_TYPE_EXACT_MOF_CODE])
@@ -204,15 +190,22 @@ def generate_daily_report(
     )
 
     logger.info("Scoring opportunities...")
-    scores = score_matches(matches)
+    scores = score_matches(matches, context=context)
     scores.sort(key=lambda score: score.opportunity_score, reverse=True)
     scorer_storage.save_scores(scores, scored_opportunities_path)
     logger.info("Scored %d opportunity/opportunities.", len(scores))
 
+    try:
+        appended = intelligence_history_store.append_new_records(scores, today, path=history_path)
+        if appended:
+            logger.info("Appended %d new record(s) to the historical tender archive.", appended)
+    except Exception as exc:  # noqa: BLE001 - a broken history write must never fail the report
+        logger.warning("Appending to the historical tender archive failed: %s", exc)
+
     logger.info("Attempting document downloads and building manual review dossiers...")
     manual_review_dossiers = _collect_manual_review_dossiers(
         listings, matches_by_ref, sources_by_id, raw_data_dir, download_metadata_dir,
-        our_mof_codes, capabilities, keyword_map, agency_preferences, knowledge_base,
+        our_mof_codes, keyword_map, context,
     )
     logger.info("%d tender(s) flagged for manual review.", len(manual_review_dossiers))
     manual_review_storage.save_dossiers(manual_review_dossiers, manual_review_dossiers_path)
@@ -262,7 +255,10 @@ def generate_daily_report(
         if s.match_type == MATCH_TYPE_EXACT_MOF_CODE or s.opportunity_score >= TELEGRAM_MIN_OPPORTUNITY_SCORE
     ]
     top_scores = telegram_eligible_scores[:TOP_OPPORTUNITIES_READINESS_LIMIT]
-    top_readiness = _build_opportunity_readiness(top_scores, knowledge_base)
+    # OpportunityScore.readiness is now computed natively as Factor 10
+    # (Proposal Readiness) by score_opportunity() itself - no need for a
+    # second, separate readiness computation here.
+    top_readiness = [score.readiness for score in top_scores]
     recent_awards = load_awards(awards_path)
     try:
         notification_results = send_daily_report_notification(

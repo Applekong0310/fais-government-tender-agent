@@ -4,9 +4,8 @@ from pathlib import Path
 
 from ..matcher.models import TenderMatch
 from ..matcher.service import match_all_current_tenders
-from ..profile import load_capabilities, load_tender_keywords
 from . import storage
-from .config import load_agency_preferences
+from .config import ScoringContext, load_scoring_context
 from .engine import score_opportunities
 from .models import OpportunityScore
 
@@ -16,14 +15,14 @@ DEFAULT_MIN_MATCH_SCORE = 1
 
 
 def score_matches(
-    matches: list[TenderMatch], min_match_score: int = DEFAULT_MIN_MATCH_SCORE
+    matches: list[TenderMatch],
+    min_match_score: int = DEFAULT_MIN_MATCH_SCORE,
+    context: ScoringContext | None = None,
 ) -> list[OpportunityScore]:
-    capabilities = load_capabilities()
-    keyword_map = load_tender_keywords()
-    agency_preferences = load_agency_preferences()
+    context = context or load_scoring_context()
 
     relevant = [match for match in matches if match.score >= min_match_score]
-    return score_opportunities(relevant, capabilities, keyword_map, agency_preferences)
+    return score_opportunities(relevant, context)
 
 
 def score_all_current_opportunities(

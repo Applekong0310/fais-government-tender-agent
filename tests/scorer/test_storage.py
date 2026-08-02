@@ -1,5 +1,40 @@
+from fais_agent.manual_review.models import RequirementsChecklist, TenderReadiness
 from fais_agent.scorer import storage
 from fais_agent.scorer.models import OpportunityScore
+
+
+def _checklist(winning_probability=90):
+    return RequirementsChecklist(
+        budget=None,
+        needs_cidb=False,
+        needs_iso=False,
+        needs_presentation=False,
+        needs_company_profile=False,
+        needs_bank_guarantee=False,
+        needs_past_experience=False,
+        needs_technical_proposal=False,
+        winning_probability=winning_probability,
+        summary="No requirements detected yet.",
+    )
+
+
+def _readiness():
+    return TenderReadiness(
+        cidb_ready=True,
+        cidb_evidence=[],
+        iso_ready=True,
+        iso_evidence=[],
+        bank_guarantee_ready=True,
+        financial_evidence=[],
+        past_experience_ready=True,
+        past_experience_evidence=[],
+        company_profile_ready=True,
+        company_profile_evidence=[],
+        overall_ready=True,
+        readiness_percentage=100,
+        gaps=[],
+        reminders=[],
+    )
 
 
 def _score(tender_ref="test:1", opportunity_score=90):
@@ -20,14 +55,20 @@ def _score(tender_ref="test:1", opportunity_score=90):
         factor_scores={"exact_mof_match": 100},
         opportunity_score=opportunity_score,
         star_rating="★★★★★",
-        tier_label="Must Bid",
+        tier_label="MUST BID",
         risk_level="low",
-        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
+        recommended_action="MUST BID - strong win probability. Prepare and submit a bid as a priority.",
         score_reason="Overall opportunity score 90/100.",
         estimated_value=None,
+        estimated_value_numeric=None,
         positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
-        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
+        negative_risks=["Limited historical data for this agency yet."],
         competitors_note="Not available - no competitor intelligence data has been collected yet.",
+        agency_intelligence_note="Insufficient historical data yet (0 observations).",
+        historical_pattern_note="Insufficient historical data yet (0 similar tenders found).",
+        profitability_note="Tender value not stated - estimated qualitatively.",
+        checklist=_checklist(opportunity_score),
+        readiness=_readiness(),
     )
 
 

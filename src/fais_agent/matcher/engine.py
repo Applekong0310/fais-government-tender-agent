@@ -7,13 +7,14 @@ Matching rules (in priority order):
 2. If the tender has no MOF code (e.g. ePerolehan's list view), fall back to
    searching its title/agency text for keywords tied to our MOF codes
    (config/tender_keywords.yaml, itself derived from our capabilities) -
-   UNLESS a negative keyword (relevance.NEGATIVE_KEYWORDS) is present, in
-   which case the tender is rejected outright regardless of any positive
-   keyword hit. This exists because a real production false positive
-   showed a generic keyword ("tent") matching as a naive substring inside
-   an unrelated Malay word ("ketenteraman") - the negative-keyword check
-   uses word-boundary matching (relevance._contains_keyword) specifically
-   to avoid repeating that mistake here.
+   UNLESS a negative keyword (config/negative_keywords.yaml, passed in as
+   negative_keywords) is present, in which case the tender is rejected
+   outright regardless of any positive keyword hit. This exists because a
+   real production false positive showed a generic keyword ("tent")
+   matching as a naive substring inside an unrelated Malay word
+   ("ketenteraman") - the negative-keyword check uses word-boundary
+   matching (relevance._contains_keyword) specifically to avoid repeating
+   that mistake here.
 3. If neither produces a match, the tender scores 0.
 """
 
@@ -30,7 +31,7 @@ from .models import (
     MATCH_TYPE_NO_MATCH,
     TenderMatch,
 )
-from .relevance import NEGATIVE_KEYWORDS, _find_keyword_hits
+from .relevance import _find_keyword_hits
 
 
 def _base_fields(listing: TenderListing) -> dict:
@@ -43,6 +44,7 @@ def _base_fields(listing: TenderListing) -> dict:
         "closing_date": listing.closing_date,
         "detail_url": listing.detail_url,
         "category": listing.category,
+        "advertised_date": listing.advertised_date,
     }
 
 
@@ -95,10 +97,11 @@ def _match_by_keywords(
     listing: TenderListing,
     our_codes_by_code: dict[str, MofCode],
     keyword_map: dict[str, list[str]],
+    negative_keywords: list[str],
 ) -> TenderMatch:
     haystack = f"{listing.title} {listing.agency}".lower()
 
-    negative_hits = _find_keyword_hits(haystack, NEGATIVE_KEYWORDS)
+    negative_hits = _find_keyword_hits(haystack, negative_keywords)
     if negative_hits:
         return TenderMatch(
             **_base_fields(listing),
@@ -116,7 +119,7 @@ def _match_by_keywords(
     best_code = None
     best_hits: list[str] = []
     for code, keywords in keyword_map.items():
-        hits = [kw for kw in keywords if kw.lower() in haystack]
+        hits = _find_keyword_hits(haystack, keywords)
         if len(hits) > len(best_hits):
             best_code, best_hits = code, hits
 
@@ -162,18 +165,22 @@ def match_tender(
     listing: TenderListing,
     our_mof_codes: list[MofCode],
     keyword_map: dict[str, list[str]],
+    negative_keywords: list[str],
 ) -> TenderMatch:
     our_codes_by_code = {code.code: code for code in our_mof_codes}
 
     if listing.mof_code:
         return _match_by_exact_mof_code(listing, our_codes_by_code)
 
-    return _match_by_keywords(listing, our_codes_by_code, keyword_map)
+    return _match_by_keywords(listing, our_codes_by_code, keyword_map, negative_keywords)
 
 
 def match_tenders(
     listings: list[TenderListing],
     our_mof_codes: list[MofCode],
     keyword_map: dict[str, list[str]],
+    negative_keywords: list[str],
 ) -> list[TenderMatch]:
-    return [match_tender(listing, our_mof_codes, keyword_map) for listing in listings]
+    return [
+        match_tender(listing, our_mof_codes, keyword_map, negative_keywords) for listing in listings
+    ]

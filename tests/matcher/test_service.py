@@ -45,6 +45,7 @@ def test_match_all_current_tenders_saves_only_matches_above_threshold(tmp_path, 
         lambda: [MofCode(code="221305", description="Stage setup")],
     )
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
+    monkeypatch.setattr(service, "load_negative_keywords", lambda: [])
 
     output_path = tmp_path / "matched_tenders.json"
     all_matches = service.match_all_current_tenders(

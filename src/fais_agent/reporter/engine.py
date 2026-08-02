@@ -10,6 +10,7 @@ from datetime import date
 from ..manual_review.models import ManualReviewDossier
 from ..matcher.relevance import TIER_LABELS
 from ..scorer.models import OpportunityScore
+from .verdict import BusinessVerdict, build_business_verdict
 
 # Priority tiers reuse the scorer's own tier thresholds (Must Bid/Highly
 # Recommended = 70+, Worth Reviewing = 50-69, Low Priority/Ignore = below
@@ -65,11 +66,20 @@ def _render_top_opportunity(index: int, score: OpportunityScore) -> str:
         f"- **Winning Probability:** {score.opportunity_score}% "
         f"({score.star_rating} {score.tier_label})"
     )
+    lines.append(f"- **Score Breakdown:** {score.score_reason}")
     lines.append(f"- **Matching MOF Code(s):** {_format_matched_codes(score)}")
     lines.append(f"- **Why it matched:** {score.match_reason}")
     lines.append(f"- **Positive Reasons:** {' '.join(score.positive_reasons)}")
     lines.append(f"- **Negative Risks:** {' '.join(score.negative_risks)}")
     lines.append(f"- **Competitors likely to bid:** {score.competitors_note}")
+    lines.append(f"- **Agency Intelligence:** {score.agency_intelligence_note}")
+    lines.append(f"- **Similar Historical Tenders:** {score.historical_pattern_note}")
+    lines.append(f"- **Profitability Estimate:** {score.profitability_note}")
+    lines.append(
+        f"- **Proposal Readiness:** "
+        f"{'Ready' if score.readiness.overall_ready else 'Gap(s) present'} "
+        f"({score.readiness.readiness_percentage}%)"
+    )
     lines.append(f"- **Risk Level:** {score.risk_level.capitalize()}")
     lines.append(f"- **Recommended Action:** {score.recommended_action}")
     if score.detail_url:
@@ -208,10 +218,20 @@ def _render_manual_review(dossiers: list[ManualReviewDossier]) -> str:
     return "\n".join(blocks)
 
 
-def _build_ai_recommendations(
+def _build_executive_summary(
     scores: list[OpportunityScore], manual_review_dossiers: list[ManualReviewDossier]
 ) -> str:
+    """Answers the four fixed questions a Managing Director needs to read
+    this report in under two minutes: what to bid, what to ignore, what to
+    prepare, and today's single biggest opportunity. Generated from the
+    actual numbers in the report, not a canned template.
+    """
     if not scores:
+        if manual_review_dossiers:
+            return (
+                f"No matched tenders scored today, but {len(manual_review_dossiers)} tender(s) "
+                "need manual document review - see the Manual Review Required section below."
+            )
         return (
             "No matching tenders were found today. No immediate action is required - "
             "continue normal daily monitoring."
@@ -222,75 +242,57 @@ def _build_ai_recommendations(
     urgent = [
         s for s in scores if s.days_remaining is not None and 0 <= s.days_remaining <= CLOSING_SOON_MAX_DAYS
     ]
+    needs_prep = [s for s in high_priority if not s.readiness.overall_ready]
 
     lines = []
 
     if high_priority:
         top = high_priority[0]
-        focus = (
-            f"Focus today on **{top.title}** ({top.agency}), our top-ranked opportunity at "
-            f"{top.opportunity_score}/100 ({top.star_rating})."
+        bid_today = (
+            f"**{top.title}** ({top.agency}) - {top.opportunity_score}/100 "
+            f"({top.star_rating} {top.tier_label}). {top.recommended_action}"
         )
+        if len(high_priority) > 1:
+            others = "; ".join(f"{s.title} ({s.agency})" for s in high_priority[1:4])
+            more = f", and {len(high_priority) - 4} more" if len(high_priority) > 4 else ""
+            bid_today += f" Also worth preparing: {others}{more}."
     else:
-        top = scores[0]
-        focus = (
-            f"No high-priority opportunities were found today. The best available option is "
-            f"**{top.title}** ({top.agency}) at {top.opportunity_score}/100 ({top.star_rating}), "
-            f"worth only a quick review."
-        )
-    lines.append(f"**What should FAIS focus on today?** {focus}")
-
-    if urgent:
-        submit_first = min(urgent, key=lambda s: (s.days_remaining, -s.opportunity_score))
-        lines.append(
-            "**Which tender should be submitted first?** "
-            f"**{submit_first.title}** ({submit_first.agency}) - closing in "
-            f"{submit_first.days_remaining} day(s) on {submit_first.closing_date}, "
-            f"scored {submit_first.opportunity_score}/100 ({submit_first.star_rating})."
-        )
-    elif high_priority:
-        top = high_priority[0]
-        lines.append(
-            "**Which tender should be submitted first?** "
-            f"**{top.title}** ({top.agency}) - our highest-scoring opportunity, "
-            f"closing {top.closing_date or 'date unknown'}."
-        )
-    else:
-        lines.append(
-            "**Which tender should be submitted first?** "
-            "None of today's opportunities are strong enough to prioritize a submission."
-        )
+        bid_today = "No high-priority opportunities today - nothing worth bidding on right now."
+    lines.append(f"**What should we bid today?** {bid_today}")
 
     if low_priority:
         names = "; ".join(f"{s.title} ({s.agency})" for s in low_priority[:5])
         more = f", and {len(low_priority) - 5} more" if len(low_priority) > 5 else ""
-        lines.append(
-            "**Which opportunities can be ignored?** "
-            f"Low-relevance tenders can be deprioritized: {names}{more}."
-        )
+        ignore = f"{names}{more} - low win probability or poor fit for our scope."
     else:
-        lines.append(
-            "**Which opportunities can be ignored?** None flagged as low-relevance today."
-        )
+        ignore = "Nothing flagged as low-priority today."
+    lines.append(f"**What should we ignore?** {ignore}")
 
-    action_parts = []
+    prepare_parts = []
     if urgent:
-        action_parts.append(
+        prepare_parts.append(
             f"{len(urgent)} tender(s) close within {CLOSING_SOON_MAX_DAYS} days and need "
             f"prompt bid-preparation decisions"
         )
+    if needs_prep:
+        names = "; ".join(
+            f"{s.title} ({'; '.join(s.readiness.gaps) if s.readiness.gaps else 'preparation needed'})"
+            for s in needs_prep[:3]
+        )
+        prepare_parts.append(
+            f"{len(needs_prep)} high-priority tender(s) still have a proposal-readiness gap: {names}"
+        )
     if manual_review_dossiers:
-        action_parts.append(
+        prepare_parts.append(
             f"{len(manual_review_dossiers)} tender document(s) require manual review on the "
             f"source website since they could not be downloaded automatically"
         )
-    if not action_parts:
-        action_parts.append(
-            "there are no urgent deadlines or manual-review items today - routine monitoring is sufficient"
-        )
-    management_action = "; ".join(action_parts)
-    management_action = management_action[0].upper() + management_action[1:] + "."
-    lines.append(f"**What action should management take today?** {management_action}")
+    if prepare_parts:
+        prepare = "; ".join(prepare_parts) + "."
+        prepare = prepare[0].upper() + prepare[1:]
+    else:
+        prepare = "Nothing urgent - no upcoming deadlines, readiness gaps, or manual-review items today."
+    lines.append(f"**What should we prepare?** {prepare}")
 
     if high_priority:
         top = high_priority[0]
@@ -305,66 +307,24 @@ def _build_ai_recommendations(
     return "\n\n".join(lines)
 
 
-def _build_executive_verdict(
-    scores: list[OpportunityScore], manual_review_dossiers: list[ManualReviewDossier]
-) -> str:
+def _render_business_verdict(verdict: BusinessVerdict) -> str:
     """The Head of Government Business Development's decisive call for the
-    day - a YES/NO bid decision on the single best opportunity found, not
-    a soft "worth reviewing" hedge. Separate from "AI Recommendations"
-    above (which is tactical/operational); this is the strategic go/no-go
-    verdict per the explicit brief this answers to: "Never optimise for
-    finding many tenders. Optimise for helping FAIS WIN MORE TENDERS."
+    day - a YES/NO/MAYBE bid decision on the single best opportunity
+    found, not a soft "worth reviewing" hedge. Separate from the Executive
+    Summary above (which is tactical/operational); this is the strategic
+    go/no-go verdict per the explicit brief this answers to: "Never
+    optimise for finding many tenders. Optimise for helping FAIS WIN MORE
+    TENDERS."
     """
-    top = scores[0] if scores else None
-
-    if top is not None:
-        would_bid = top.opportunity_score >= HIGH_PRIORITY_MIN_SCORE
-        lines = [f"1. **Would I bid?** {'YES' if would_bid else 'NO'}"]
-        why = f"{top.title} ({top.agency}) scores {top.opportunity_score}% ({top.tier_label})."
-        if top.positive_reasons:
-            why += " " + " ".join(top.positive_reasons)
-        lines.append(f"2. **Why?** {why}")
-        value_line = (
-            f"Tender value {top.estimated_value} stated - assess margin against our standard "
-            "event-management rates before committing."
-            if top.estimated_value
-            else "Value not stated in the listing - estimate from scope before committing resources."
-        )
-        lines.append(f"3. **Expected profit opportunity:** {value_line}")
-        difficulty = f"{top.risk_level.capitalize()} risk."
-        if top.negative_risks:
-            difficulty += " " + " ".join(top.negative_risks)
-        lines.append(f"4. **Expected difficulty:** {difficulty}")
-        lines.append(f"5. **Strategic recommendation:** {top.recommended_action}")
-        return "\n\n".join(lines)
-
-    if manual_review_dossiers:
-        best_manual = max(manual_review_dossiers, key=lambda d: d.checklist.winning_probability)
-        would_bid = best_manual.checklist.winning_probability >= HIGH_PRIORITY_MIN_SCORE
-        lines = [f"1. **Would I bid?** {'YES' if would_bid else 'NO - not yet'}"]
-        lines.append(
-            f"2. **Why?** {best_manual.title} ({best_manual.agency}) is our best Manual Review "
-            f"lead at {best_manual.checklist.winning_probability}% estimated match, but its real "
-            "document hasn't been reviewed yet - download and confirm scope first."
-        )
-        lines.append(
-            "3. **Expected profit opportunity:** Cannot be assessed until the real tender "
-            "document is reviewed."
-        )
-        lines.append("4. **Expected difficulty:** Unknown until manual review is complete.")
-        lines.append(
-            "5. **Strategic recommendation:** "
-            f"{best_manual.recommended_action or 'Download and review the real document before deciding.'}"
-        )
-        return "\n\n".join(lines)
-
     return "\n\n".join(
         [
-            "1. **Would I bid?** NO",
-            "2. **Why?** No relevant opportunities were found today.",
-            "3. **Expected profit opportunity:** None today.",
-            "4. **Expected difficulty:** N/A.",
-            "5. **Strategic recommendation:** Continue routine daily monitoring - no action needed today.",
+            f"1. **Would I bid?** {verdict.decision}",
+            f"2. **Why?** {verdict.why}",
+            f"3. **Commercial opportunity:** {verdict.commercial_opportunity}",
+            f"4. **Commercial risk:** {verdict.commercial_risk}",
+            f"5. **Operational risk:** {verdict.operational_risk}",
+            f"6. **Preparation effort:** {verdict.preparation_effort}",
+            f"7. **Estimated ROI:** {verdict.estimated_roi}",
         ]
     )
 
@@ -392,6 +352,18 @@ def render_report(
         f"- **Total manual review items:** {len(manual_review_dossiers)}\n"
     )
 
+    # Verdict + action summary come right after the headline counts (not
+    # buried after the detailed tables below) so a Managing Director can
+    # read the decisive call and today's four key questions in well under
+    # two minutes without scrolling through Top/Medium/Low Opportunities.
+    sections.append("# Executive Verdict\n")
+    sections.append(_render_business_verdict(build_business_verdict(scores, manual_review_dossiers)))
+    sections.append("")
+
+    sections.append("# What To Do Today\n")
+    sections.append(_build_executive_summary(scores, manual_review_dossiers))
+    sections.append("")
+
     sections.append("# Top Opportunities\n")
     if high:
         sections.append(
@@ -416,11 +388,5 @@ def render_report(
         "instructions - built from title/agency text alone until you upload the real PDF._\n"
     )
     sections.append(_render_manual_review(manual_review_dossiers))
-
-    sections.append("# AI Recommendations\n")
-    sections.append(_build_ai_recommendations(scores, manual_review_dossiers))
-
-    sections.append("# Executive Verdict\n")
-    sections.append(_build_executive_verdict(scores, manual_review_dossiers))
 
     return "\n".join(sections) + "\n"

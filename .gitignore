@@ -20,6 +20,8 @@ data/matched_tenders.json
 data/scored_opportunities.json
 data/awards/*
 !data/awards/.gitkeep
+data/history/*
+!data/history/.gitkeep
 
 # Generated reports
 reports/*

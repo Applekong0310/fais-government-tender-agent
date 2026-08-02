@@ -1,0 +1,64 @@
+# Verb+noun phrase-pattern signal for Factor 3 (Procurement Intent).
+#
+# A bare noun keyword hit ("Majlis" appearing anywhere in a title) is weak
+# evidence on its own - lots of unrelated tenders mention "majlis" in
+# passing. A procurement-service VERB sitting close to an event/ceremony
+# NOUN ("Perkhidmatan Mengurus Majlis Rasmi" - "service to manage an
+# official ceremony") is much stronger evidence that this tender is
+# actually asking someone to RUN an event, not just something that
+# happens to reference one. matcher/relevance.py's
+# assess_procurement_intent() tokenizes the tender's title/agency text
+# and looks for a verb from this list within max_word_gap words of a noun
+# from this list.
+#
+# Malay verb forms are listed with their common conjugations since
+# government tender titles use both the root and the "meN-...-kan" form
+# interchangeably (e.g. "urus"/"mengurus"/"menguruskan").
+
+procurement_verbs:
+  - urus
+  - mengurus
+  - menguruskan
+  - anjur
+  - menganjur
+  - menganjurkan
+  - sedia
+  - menyediakan
+  - laksana
+  - melaksanakan
+  - kendali
+  - mengendalikan
+  - manage
+  - managing
+  - organise
+  - organize
+  - organising
+  - organizing
+  - provide
+  - providing
+  - conduct
+  - conducting
+  - coordinate
+  - coordinating
+
+event_nouns:
+  - majlis
+  - program
+  - acara
+  - persidangan
+  - seminar
+  - pameran
+  - karnival
+  - festival
+  - bengkel
+  - ceremony
+  - programme
+  - event
+  - conference
+  - exhibition
+  - carnival
+  - workshop
+
+# Verb and noun must fall within this many words of each other (after
+# tokenizing on whitespace) to count as a phrase-level match.
+max_word_gap: 6

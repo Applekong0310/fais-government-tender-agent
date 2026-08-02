@@ -1,3 +1,4 @@
+from fais_agent.matcher.config import load_negative_keywords
 from fais_agent.matcher.engine import match_tender, match_tenders
 from fais_agent.matcher.models import (
     MATCH_TYPE_EXACT_MOF_CODE,
@@ -17,6 +18,8 @@ KEYWORD_MAP = {
     "221304": ["audio visual", "av equipment"],
 }
 
+NEGATIVE_KEYWORDS = load_negative_keywords()
+
 
 def _listing(**overrides):
     defaults = dict(
@@ -32,7 +35,7 @@ def _listing(**overrides):
 
 def test_exact_mof_code_match_scores_100():
     listing = _listing(mof_code="221305", title="TENDER FOR STAGE SETUP")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
     assert match.score == 100
@@ -44,7 +47,7 @@ def test_exact_mof_code_match_scores_100():
 
 def test_mof_code_present_but_not_registered_scores_zero():
     listing = _listing(mof_code="999999", title="TENDER FOR SOMETHING ELSE")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_NO_MATCH
     assert match.score == 0
@@ -56,7 +59,7 @@ def test_exact_match_finds_registered_code_within_comma_separated_list():
     # MyProcurement's "Kod Bidang" can list several fields for one tender,
     # e.g. "010302, 010601, 221401" - one of ours may be buried in there.
     listing = _listing(mof_code="010302, 010601, 020101, 221305", title="MIXED SCOPE TENDER")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
     assert match.score == 100
@@ -67,7 +70,7 @@ def test_exact_match_finds_registered_code_within_comma_separated_list():
 
 def test_exact_match_multiple_registered_codes_lists_all_of_them():
     listing = _listing(mof_code="221305, 221304, 020101", title="MULTI-SCOPE TENDER")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
     assert match.matched_mof_codes == ["221305", "221304"]
@@ -76,7 +79,7 @@ def test_exact_match_multiple_registered_codes_lists_all_of_them():
 
 def test_exact_match_none_of_comma_separated_codes_registered_scores_zero():
     listing = _listing(mof_code="010302, 010601, 020101", title="UNRELATED SCOPE TENDER")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_NO_MATCH
     assert match.score == 0
@@ -86,7 +89,7 @@ def test_mof_code_present_skips_keyword_fallback_even_if_title_matches():
     # Title contains "audio visual" keywords, but the tender's OWN mof_code
     # is authoritative and doesn't match ours - no keyword fallback allowed.
     listing = _listing(mof_code="999999", title="AUDIO VISUAL EQUIPMENT TENDER")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_NO_MATCH
     assert match.score == 0
@@ -94,7 +97,7 @@ def test_mof_code_present_skips_keyword_fallback_even_if_title_matches():
 
 def test_keyword_match_when_no_mof_code_available():
     listing = _listing(mof_code=None, title="TENDER FOR STAGE SETUP AT NATIONAL EVENT")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_KEYWORD
     assert match.matched_mof_code == "221305"
@@ -109,8 +112,8 @@ def test_keyword_match_more_hits_scores_higher():
         mof_code=None, title="TENDER FOR STAGE SETUP, EXHIBITION SETUP AND CARNIVAL SETUP"
     )
 
-    single_match = match_tender(single_hit, OUR_MOF_CODES, KEYWORD_MAP)
-    multi_match = match_tender(multi_hit, OUR_MOF_CODES, KEYWORD_MAP)
+    single_match = match_tender(single_hit, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
+    multi_match = match_tender(multi_hit, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert multi_match.score > single_match.score
     assert multi_match.score <= 85  # keyword matches never reach exact-match confidence
@@ -118,7 +121,7 @@ def test_keyword_match_more_hits_scores_higher():
 
 def test_no_mof_code_and_no_keyword_hits_scores_zero():
     listing = _listing(mof_code=None, title="COMPLETELY UNRELATED PROCUREMENT")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_NO_MATCH
     assert match.score == 0
@@ -133,7 +136,7 @@ def test_negative_keyword_vetoes_a_keyword_match_even_with_positive_hits():
         mof_code=None,
         title="STAGE SETUP CREW UNIFORM AND PAKAIAN SERAGAM TENDER",
     )
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_NO_MATCH
     assert match.score == 0
@@ -146,7 +149,7 @@ def test_negative_keyword_does_not_veto_an_exact_mof_code_match():
     # keyword-based negative-keyword veto at all - that veto only applies
     # to the keyword-fallback path.
     listing = _listing(mof_code="221305", title="STAGE SETUP AND CLEANING PEMBERSIHAN TENDER")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert match.match_type == MATCH_TYPE_EXACT_MOF_CODE
     assert match.score == 100
@@ -161,7 +164,7 @@ def test_negative_keyword_uses_word_boundary_matching_not_naive_substring():
     # word-boundary-aware matching used for positive keywords also
     # protects the negative-keyword veto.
     listing = _listing(mof_code=None, title="STAGE SETUP UNTUK MAJLIS KETENTERAMAN AWAM")
-    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP)
+    match = match_tender(listing, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     # no negative keyword ("keselamatan" etc.) actually appears as a whole
     # word here, so the keyword match should proceed normally
@@ -175,7 +178,7 @@ def test_match_tenders_preserves_order_and_count():
         _listing(tender_ref="b", mof_code=None, title="NOTHING RELEVANT HERE"),
         _listing(tender_ref="c", mof_code=None, title="AUDIO VISUAL SUPPLY"),
     ]
-    matches = match_tenders(listings, OUR_MOF_CODES, KEYWORD_MAP)
+    matches = match_tenders(listings, OUR_MOF_CODES, KEYWORD_MAP, NEGATIVE_KEYWORDS)
 
     assert [m.tender_ref for m in matches] == ["a", "b", "c"]
     assert matches[0].score == 100

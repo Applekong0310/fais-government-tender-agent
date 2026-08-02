@@ -7,6 +7,7 @@ from ..monitor.service import fetch_listings_for_source
 from ..monitor.sources import load_tender_sources
 from ..profile import load_mof_codes, load_tender_keywords
 from . import storage
+from .config import load_negative_keywords
 from .engine import match_tenders
 from .models import TenderMatch
 
@@ -38,9 +39,10 @@ def match_all_current_tenders(
     """
     our_mof_codes = load_mof_codes()
     keyword_map = load_tender_keywords()
+    negative_keywords = load_negative_keywords()
 
     listings = fetch_all_current_listings()
-    matches = match_tenders(listings, our_mof_codes, keyword_map)
+    matches = match_tenders(listings, our_mof_codes, keyword_map, negative_keywords)
 
     to_save = [match for match in matches if match.score >= min_score_to_save]
     storage.save_matches(to_save, output_path)

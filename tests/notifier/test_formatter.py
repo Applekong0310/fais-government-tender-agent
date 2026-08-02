@@ -19,6 +19,23 @@ from fais_agent.scorer.models import OpportunityScore
 TODAY = date(2026, 7, 9)
 
 
+def _checklist(**overrides):
+    defaults = dict(
+        budget=None,
+        needs_cidb=False,
+        needs_iso=False,
+        needs_presentation=False,
+        needs_company_profile=False,
+        needs_bank_guarantee=False,
+        needs_past_experience=False,
+        needs_technical_proposal=False,
+        winning_probability=90,
+        summary="No requirements detected yet.",
+    )
+    defaults.update(overrides)
+    return RequirementsChecklist(**defaults)
+
+
 def _score(**overrides):
     defaults = dict(
         source_id="myprocurement",
@@ -34,17 +51,23 @@ def _score(**overrides):
         closing_date="15/07/2026",
         days_remaining=6,
         detail_url="https://example.com/tender/1",
-        factor_scores={"exact_mof_match": 100},
+        factor_scores={"exact_mof_match": 100, "estimated_profitability": 70},
         opportunity_score=90,
         star_rating="★★★★★",
-        tier_label="Must Bid",
+        tier_label="MUST BID",
         risk_level="low",
-        recommended_action="Must Bid - strong win probability. Prepare and submit a bid as a priority.",
+        recommended_action="MUST BID - strong win probability. Prepare and submit a bid as a priority.",
         score_reason="Overall opportunity score 90/100.",
         estimated_value=None,
+        estimated_value_numeric=None,
         positive_reasons=["Exact MOF code match (221305) - officially confirmed scope fit."],
-        negative_risks=["No historical agency win-rate or competitor intelligence data available yet."],
+        negative_risks=["Limited historical data for this agency yet."],
         competitors_note="Not available - no competitor intelligence data has been collected yet.",
+        agency_intelligence_note="Insufficient historical data yet (0 observations).",
+        historical_pattern_note="Insufficient historical data yet (0 similar tenders found).",
+        profitability_note="Tender value not stated - estimated qualitatively.",
+        checklist=_checklist(),
+        readiness=_readiness(),
     )
     defaults.update(overrides)
     return OpportunityScore(**defaults)
@@ -185,12 +208,12 @@ def test_top_opportunities_section_shows_all_required_fields():
     assert "Source: MyProcurement" in message
     assert "Closing Date: 15/07/2026" in message
     assert "Estimated Value: Not stated" in message
-    assert "Winning Probability: 90% (★★★★★ Must Bid)" in message
+    assert "Winning Probability: 90% (★★★★★ MUST BID)" in message
     assert "Matching MOF: 221305 (Stage setup)" in message
     assert "Positive Reasons: Exact MOF code match (221305)" in message
-    assert "Negative Risks: No historical agency win-rate" in message
+    assert "Negative Risks: Limited historical data" in message
     assert "Competitors: Not available" in message
-    assert "Recommended Action: Must Bid" in message
+    assert "Recommended Action: MUST BID" in message
 
 
 def test_top_opportunities_section_limits_to_five():
@@ -438,18 +461,20 @@ def test_proposal_readiness_handles_no_high_priority_tenders():
 
 
 def test_ai_advice_says_yes_for_a_strong_top_opportunity():
-    high = _score(title="Best Tender", agency="Agency A", opportunity_score=90, tier_label="Must Bid")
+    high = _score(title="Best Tender", agency="Agency A", opportunity_score=90, tier_label="MUST BID")
     message = _build_message(top_scores=[high], top_readiness=[_readiness()])
     section = message.split("🧠 AI Executive Advice")[1]
     assert "Would I bid? YES" in section
-    assert "Why: Best Tender (Agency A) scores 90% (Must Bid)." in section
-    assert "Expected profit opportunity:" in section
-    assert "Expected difficulty:" in section
-    assert "Strategic recommendation:" in section
+    assert "Why: Best Tender (Agency A) scores 90% (MUST BID)." in section
+    assert "Commercial opportunity:" in section
+    assert "Commercial risk:" in section
+    assert "Operational risk:" in section
+    assert "Preparation effort:" in section
+    assert "Estimated ROI:" in section
 
 
 def test_ai_advice_says_no_for_a_weak_top_opportunity():
-    weak = _score(title="Weak Tender", opportunity_score=35, tier_label="Low Priority")
+    weak = _score(title="Weak Tender", opportunity_score=35, tier_label="IGNORE")
     message = _build_message(top_scores=[weak], top_readiness=[_readiness()])
     section = message.split("🧠 AI Executive Advice")[1]
     assert "Would I bid? NO" in section
@@ -459,7 +484,8 @@ def test_ai_advice_falls_back_to_best_manual_review_when_no_high_priority_match(
     dossier = _dossier("a", title="Manual Review Lead", agency="Agency B", winning_probability=55)
     message = _build_message(manual_review_dossiers=[dossier])
     section = message.split("🧠 AI Executive Advice")[1]
-    assert "Would I bid? NO - not yet" in section
+    # MAYBE, not a flat NO - there IS a live lead, just an unconfirmed one
+    assert "Would I bid? MAYBE" in section
     assert "Manual Review Lead (Agency B)" in section
     assert "55%" in section
     assert "hasn't been reviewed yet" in section

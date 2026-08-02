@@ -1,13 +1,14 @@
 import logging
 from datetime import date
 
+from fais_agent.matcher.config import load_negative_keywords
 from fais_agent.matcher.engine import match_tender
 from fais_agent.monitor.models import TenderListing
 from fais_agent.monitor.sources import TenderSource
 from fais_agent.profile.models import MofCode
 from fais_agent.reporter import service
 from fais_agent.reporter.engine import HIGH_PRIORITY_MIN_SCORE
-from fais_agent.scorer.config import AgencyPreferences
+from fais_agent.scorer.config import load_scoring_context
 from fais_agent.scorer.engine import score_opportunity
 
 
@@ -22,7 +23,6 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
 
     listings = [
         _listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305"),
@@ -55,6 +55,7 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
         manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
         manual_review_analyses_dir=tmp_path / "document_analyses",
         uploads_dir=tmp_path / "uploads",
+        history_path=tmp_path / "history.jsonl",
     )
 
     assert output_path == reports_dir / "2026-07-08-executive-report.md"
@@ -77,7 +78,7 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
     # trips the "medical supply" negative keyword (Tier D, excluded) -
     # exactly the class of irrelevant tender this relevance engine exists
     # to keep out of the report.
-    manual_review = content.split("# Manual Review Required")[1].split("# AI Recommendations")[0]
+    manual_review = content.split("# Manual Review Required")[1]
     assert "TENDER FOR STAGE SETUP SERVICES" in manual_review
     assert "IRRELEVANT MEDICAL SUPPLIES TENDER" not in manual_review
     assert "https://example.com" in manual_review
@@ -88,14 +89,17 @@ def test_generate_daily_report_writes_expected_filename_and_content(tmp_path, mo
     # "TENDER FOR STAGE SETUP SERVICES" matched (exact MOF code), so its
     # Winning Probability must reuse the exact same Phase 6 opportunity_score
     # the scorer would compute for it, not some second, independent estimate.
+    # Uses a separate, still-empty history file for this recomputation - the
+    # real run's own history_path was ALSO empty at the moment it scored (the
+    # append only happens after scoring), so this is what it actually saw.
     match = match_tender(
         listings[0],
         [MofCode(code="221305", description="Stage setup")],
         {"221305": ["stage setup"]},
+        load_negative_keywords(),
     )
-    expected = score_opportunity(
-        match, [], {"221305": ["stage setup"]}, AgencyPreferences([], []), today=today
-    )
+    context = load_scoring_context(history_path=tmp_path / "empty_history_for_check.jsonl")
+    expected = score_opportunity(match, context, today=today)
     assert f"**Winning Probability:** {expected.opportunity_score}%" in manual_review
 
     # side-effect files should also land in the redirected test paths, not the real project
@@ -108,7 +112,6 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
 
     listings = [
         _listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305"),
@@ -144,6 +147,7 @@ def test_generate_daily_report_notifies_telegram_with_correct_summary(tmp_path, 
         manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
         manual_review_analyses_dir=tmp_path / "document_analyses",
         uploads_dir=tmp_path / "uploads",
+        history_path=tmp_path / "history.jsonl",
     )
 
     assert captured["report_date"] == today
@@ -200,7 +204,6 @@ def test_generate_daily_report_hides_weak_opportunities_from_telegram(tmp_path, 
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
 
     listings = [_listing("a", "TENDER FOR STAGE SETUP ONLY", mof_code=None)]
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: listings)
@@ -227,6 +230,7 @@ def test_generate_daily_report_hides_weak_opportunities_from_telegram(tmp_path, 
         manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
         manual_review_analyses_dir=tmp_path / "document_analyses",
         uploads_dir=tmp_path / "uploads",
+        history_path=tmp_path / "history.jsonl",
     )
 
     from fais_agent.scorer import storage as scorer_storage
@@ -244,7 +248,6 @@ def test_generate_daily_report_computes_opportunity_readiness_from_title_text(tm
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(
         service,
         "fetch_all_current_listings",
@@ -270,6 +273,7 @@ def test_generate_daily_report_computes_opportunity_readiness_from_title_text(tm
         manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
         manual_review_analyses_dir=tmp_path / "document_analyses",
         uploads_dir=tmp_path / "uploads",
+        history_path=tmp_path / "history.jsonl",
         knowledge_dir=tmp_path / "knowledge",  # empty knowledge base - nothing on file
     )
 
@@ -286,7 +290,6 @@ def test_generate_daily_report_reads_real_awards_file_when_present(tmp_path, mon
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -324,6 +327,7 @@ def test_generate_daily_report_reads_real_awards_file_when_present(tmp_path, mon
         manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
         manual_review_analyses_dir=tmp_path / "document_analyses",
         uploads_dir=tmp_path / "uploads",
+        history_path=tmp_path / "history.jsonl",
         awards_path=awards_path,
     )
 
@@ -336,7 +340,6 @@ def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypat
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -352,6 +355,7 @@ def test_generate_daily_report_defaults_today_when_not_given(tmp_path, monkeypat
         manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
         manual_review_analyses_dir=tmp_path / "document_analyses",
         uploads_dir=tmp_path / "uploads",
+        history_path=tmp_path / "history.jsonl",
     )
 
     assert output_path.exists()
@@ -363,7 +367,6 @@ def test_generate_daily_report_logs_each_pipeline_stage(tmp_path, monkeypatch, c
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(
         service,
         "fetch_all_current_listings",
@@ -387,6 +390,7 @@ def test_generate_daily_report_logs_each_pipeline_stage(tmp_path, monkeypatch, c
             manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
             manual_review_analyses_dir=tmp_path / "document_analyses",
             uploads_dir=tmp_path / "uploads",
+            history_path=tmp_path / "history.jsonl",
         )
 
     messages = " | ".join(record.message for record in caplog.records)
@@ -407,7 +411,6 @@ def test_generate_daily_report_survives_notification_error(tmp_path, monkeypatch
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -430,6 +433,7 @@ def test_generate_daily_report_survives_notification_error(tmp_path, monkeypatch
             manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
             manual_review_analyses_dir=tmp_path / "document_analyses",
             uploads_dir=tmp_path / "uploads",
+            history_path=tmp_path / "history.jsonl",
         )
 
     assert output_path.exists()
@@ -442,7 +446,6 @@ def test_generate_daily_report_survives_pdf_render_failure(tmp_path, monkeypatch
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -471,6 +474,7 @@ def test_generate_daily_report_survives_pdf_render_failure(tmp_path, monkeypatch
             manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
             manual_review_analyses_dir=tmp_path / "document_analyses",
             uploads_dir=tmp_path / "uploads",
+            history_path=tmp_path / "history.jsonl",
         )
 
     assert output_path.exists()  # the .md report still gets written
@@ -485,7 +489,6 @@ def test_generate_daily_report_survives_excel_render_failure(tmp_path, monkeypat
         id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
     )
     monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
-    monkeypatch.setattr(service, "load_capabilities", lambda *a, **k: [])
     monkeypatch.setattr(service, "fetch_all_current_listings", lambda: [])
     monkeypatch.setattr(service, "load_mof_codes", lambda: [])
     monkeypatch.setattr(service, "load_tender_keywords", lambda: {})
@@ -514,6 +517,7 @@ def test_generate_daily_report_survives_excel_render_failure(tmp_path, monkeypat
             manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
             manual_review_analyses_dir=tmp_path / "document_analyses",
             uploads_dir=tmp_path / "uploads",
+            history_path=tmp_path / "history.jsonl",
         )
 
     assert output_path.exists()  # the .md report still gets written
@@ -521,3 +525,93 @@ def test_generate_daily_report_survives_excel_render_failure(tmp_path, monkeypat
     assert captured["report_excel_path"] is None  # skipped, not a broken path
     messages = " | ".join(record.message for record in caplog.records)
     assert "Rendering the report to Excel failed" in messages
+
+
+def test_generate_daily_report_appends_matched_tenders_to_history_archive(tmp_path, monkeypatch):
+    from fais_agent.intelligence.history_store import load_history
+
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(
+        service,
+        "fetch_all_current_listings",
+        lambda: [_listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305")],
+    )
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {"221305": ["stage setup"]})
+    monkeypatch.setattr(
+        service, "send_daily_report_notification", lambda **kwargs: (kwargs, [])[1]
+    )
+
+    history_path = tmp_path / "history.jsonl"
+    service.generate_daily_report(
+        today=date(2026, 7, 8),
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
+        history_path=history_path,
+    )
+
+    history = load_history(history_path)
+    assert len(history) == 1
+    assert history[0].tender_ref == "a"
+    assert history[0].agency == "Sample Agency"
+
+
+def test_generate_daily_report_does_not_duplicate_history_for_a_still_open_tender(tmp_path, monkeypatch):
+    """The same tender still open on a second day's run must not be
+    appended to the history archive a second time (see
+    intelligence/history_store.py's first-seen-only write policy) - a
+    real production concern since run_daily.py runs unattended every day
+    and re-scores every currently-listed tender every time.
+    """
+    from fais_agent.intelligence.history_store import load_history
+
+    source = TenderSource(
+        id="src", name="Src", url="https://example.com", parser="eperolehan_notice_board"
+    )
+    monkeypatch.setattr(service, "load_tender_sources", lambda *a, **k: [source])
+    monkeypatch.setattr(
+        service,
+        "fetch_all_current_listings",
+        lambda: [_listing("a", "TENDER FOR STAGE SETUP SERVICES", mof_code="221305")],
+    )
+    monkeypatch.setattr(
+        service, "load_mof_codes", lambda: [MofCode(code="221305", description="Stage setup")]
+    )
+    monkeypatch.setattr(service, "load_tender_keywords", lambda: {"221305": ["stage setup"]})
+    monkeypatch.setattr(
+        service, "send_daily_report_notification", lambda **kwargs: (kwargs, [])[1]
+    )
+
+    history_path = tmp_path / "history.jsonl"
+    kwargs = dict(
+        output_dir=tmp_path / "reports",
+        raw_data_dir=tmp_path / "raw",
+        download_metadata_dir=tmp_path / "downloads",
+        matched_tenders_path=tmp_path / "matched_tenders.json",
+        scored_opportunities_path=tmp_path / "scored_opportunities.json",
+        telegram_config_path=tmp_path / "notifications.yaml",
+        telegram_env_path=tmp_path / ".env",
+        manual_review_dossiers_path=tmp_path / "manual_review_dossiers.json",
+        manual_review_analyses_dir=tmp_path / "document_analyses",
+        uploads_dir=tmp_path / "uploads",
+        history_path=history_path,
+    )
+
+    service.generate_daily_report(today=date(2026, 7, 8), **kwargs)
+    service.generate_daily_report(today=date(2026, 7, 9), **kwargs)
+
+    history = load_history(history_path)
+    assert len(history) == 1

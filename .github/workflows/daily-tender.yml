@@ -1,0 +1,56 @@
+name: FAIS Daily Tender Report
+
+on:
+  schedule:
+    # 1:00 AM UTC = 9:00 AM Malaysia time
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fais-daily-tender
+  cancel-in-progress: false
+
+jobs:
+  run-daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore tender history
+        uses: actions/cache@v4
+        with:
+          path: data/processed/seen_tenders
+          key: seen-tenders-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            seen-tenders-${{ runner.os }}-
+
+      - name: Run FAIS tender intelligence
+        run: python run_daily.py
+
+      - name: Save generated reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fais-tender-report-${{ github.run_number }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 30
